@@ -29,3 +29,13 @@
 - **Agent's role** Codex inspected all 100 nodes, designed the profile and isolated model suggestions from progress updates.
 - **Commits** See D2 trailers.
 - **Looking back** Generic catalog entries have less specific exercises. A coach can personalize them locally.
+
+## D3. Preview goal changes before applying them
+
+- **When / area** Day 1, interface and persistence.
+- **Context** Learners should understand what a change of destination costs and which work carries over.
+- **Options considered** Immediately replace the route, or preview a diff and apply the change explicitly.
+- **Choice and why** Show added, removed and retained skills. Save the profile and evidence together in SQLite under a per-browser random ID. Revision checks protect concurrent tabs.
+- **Agent's role** Codex implemented and exercised the app in a browser. A real 0.5B model produced valid JSON but an unhelpfully generic bridge. Increasing model quality is worth testing.
+- **Commits** See D3 trailers.
+- **Looking back** A preview adds one click and makes a mid-course change demonstrable.

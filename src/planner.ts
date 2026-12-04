@@ -49,7 +49,7 @@ export function plan(profile: Profile): Step[] {
     const status = profile.evidence[key] ? 'proved' : (profile.skills[key] ?? 0) >= 2 ? 'known' : 'practice';
     const lesson = lessons[key];
     // Independent work on a target already satisfies that branch of the route.
-    if (status === 'practice') for (const prerequisite of lesson?.needs ?? []) visit(prerequisite, key);
+    if ((profile.skills[key] ?? 0) < 2) for (const prerequisite of lesson?.needs ?? []) visit(prerequisite, key);
     const name = skillName(key);
     const parent = catalog.find(node => node.key === key)?.parent_id;
     const why = targets.has(key) ? 'Selected for this goal' : 'Foundation for '+skillName(forSkill!);
