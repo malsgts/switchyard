@@ -1,0 +1,1 @@
+Use TypeScript on Node 24 or newer. Preserve the organizer's skill IDs and distinguish taxonomy parents from prerequisites. Keep progress tied to demonstrated skills across goal changes. Use synthetic learner examples in tests and recordings. Run npm run check and npm test before handoff. Record significant choices in .worklog/README.md with their decision trailers.
