@@ -19,3 +19,13 @@
 - **Agent's role** Codex checked the participant dashboard, copied the released kit and set up the repository.
 - **Commits** See the D1 trailer.
 - **Looking back** A minimum Node version is a reasonable cost for fewer moving parts.
+
+## D2. Keep route changes explainable
+
+- **When / area** Day 1, data model and coaching.
+- **Context** The organizer supplies parent IDs. Some group technologies by domain and do not describe learning order.
+- **Options considered** Interpret every parent as a prerequisite or curate explicit practice dependencies and display the original taxonomy separately.
+- **Choice and why** Use explicit dependencies and store evidence by stable skill ID. Replanning can show additions, removals and retained evidence. A known target satisfies its branch.
+- **Agent's role** Codex inspected all 100 nodes, designed the profile and isolated model suggestions from progress updates.
+- **Commits** See D2 trailers.
+- **Looking back** Generic catalog entries have less specific exercises. A coach can personalize them locally.
