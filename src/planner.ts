@@ -25,6 +25,13 @@ export type Profile = {
     { goal: string; task: string; check: string; bridge: string }
   >;
   criteria?: Record<string, string>;
+  reviews?: Record<string, Review>;
+  hoursPerWeek?: number;
+};
+/** How a completion was confirmed: by the coach, or by the learner alone. */
+export type Review = {
+  by: "coach" | "learner";
+  feedback?: string;
 };
 export type Step = {
   key: string;
@@ -33,8 +40,16 @@ export type Step = {
   task: string;
   check: string;
   status: "practice" | "known" | "proved";
+  /** Practice skills this step depends on, within the same route. */
+  needs: string[];
+  /** Estimated practice hours still required (zero when covered). */
+  hours: number;
 };
 type Lesson = { needs: string[]; task: string; check: string };
+const HOURS_PER_SKILL = 4;
+export const DEFAULT_HOURS_PER_WEEK = 5;
+/** Practice dependencies for a skill (empty for skills without a curated lesson). */
+export const needsOf = (key: string) => lessons[key]?.needs ?? [];
 const lessons: Record<string, Lesson> = {
   "7": {
     needs: [],
@@ -152,6 +167,7 @@ export function plan(profile: Profile): Step[] {
     if ((profile.skills[key] ?? 0) < 2)
       for (const prerequisite of lesson?.needs ?? []) visit(prerequisite, key);
     const name = skillName(key);
+    const level = profile.skills[key] ?? 0;
     const parent = catalog.find((node) => node.key === key)?.parent_id;
     const why = targets.has(key)
       ? "Selected for this goal"
@@ -160,6 +176,14 @@ export function plan(profile: Profile): Step[] {
       key,
       name,
       status,
+      needs: level < 2 ? needsOf(key) : [],
+      // Familiar learners already have a foothold, so plan a quarter less time.
+      hours:
+        status === "practice"
+          ? level === 1
+            ? HOURS_PER_SKILL * 0.75
+            : HOURS_PER_SKILL
+          : 0,
       why: why + (parent ? " · " + skillName(String(parent)) + " family" : ""),
       task:
         lesson?.task ??
@@ -176,7 +200,15 @@ export function plan(profile: Profile): Step[] {
   profile.targets.forEach((key) => visit(key));
   return [...steps.values()];
 }
-export function compare(before: Profile, after: Profile) {
+/** Remaining practice time and a finish date at the learner's weekly pace. */
+export function forecast(profile: Profile, from = new Date()) {
+  const hours = plan(profile).reduce((sum, step) => sum + step.hours, 0);
+  const pace = profile.hoursPerWeek ?? DEFAULT_HOURS_PER_WEEK;
+  const weeks = Math.ceil(hours / pace);
+  const finish = new Date(from.getTime() + weeks * 7 * 86_400_000);
+  return { hours, pace, weeks, finish };
+}
+export function compare(before: Profile, after: Profile, from = new Date()) {
   const previous = plan(before),
     next = plan(after);
   const oldKeys = new Set(previous.map((s) => s.key)),
@@ -186,5 +218,6 @@ export function compare(before: Profile, after: Profile) {
     removed: previous.filter((s) => !newKeys.has(s.key)),
     retained: next.filter((s) => oldKeys.has(s.key) && s.status !== "practice"),
     banked: Object.keys(after.evidence).filter((key) => !newKeys.has(key)),
+    time: { before: forecast(before, from), after: forecast(after, from) },
   };
 }

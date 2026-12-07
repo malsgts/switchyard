@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import {
   catalog,
   compare,
+  customKey,
   example,
+  forecast,
   plan,
   routes,
-  customKey,
 } from "../src/planner.ts";
-import { coach } from "../src/coach.ts";
+import { matchBrief, searchSkills } from "../src/matcher.ts";
 
 test("the official taxonomy groups skills without inventing dependencies", () => {
   const p = { ...example(), targets: ["124", "26", "49"] };
@@ -19,6 +20,8 @@ test("the official taxonomy groups skills without inventing dependencies", () =>
     ["124", "7", "26", "33", "49"],
   );
   assert.match(steps[0].why, /Android family/);
+  assert.deepEqual(steps[0].needs, []);
+  assert.deepEqual(steps.find((s) => s.key === "49")?.needs, ["33"]);
   assert.equal(customKey("TypeScript"), "26");
 });
 test("knowledge, practice evidence and route edits are distinct", () => {
@@ -47,46 +50,27 @@ test("completing a target retains its completed prerequisites on the route", () 
     ["proved", "proved"],
   );
 });
-test("coach sends the goal, known skills and focus, then validates the result", async () => {
-  const profile = example(),
-    step = plan(profile)[0];
-  const practice = {
-    task: "Count events in a map.",
-    check: "Three events produce two results.",
-    bridge: "Use Map like a Python dictionary.",
-  };
-  const result = await coach(
-    profile,
-    step,
-    "ten minutes",
-    async (_url, init) => {
-      assert.match(String(init?.body), /ten minutes/);
-      assert.match(String(init?.body), /Python/);
-      return Response.json({
-        choices: [{ message: { content: JSON.stringify(practice) } }],
-      });
-    },
-  );
-  assert.deepEqual(result, { source: "model", ...practice });
+test("the forecast counts practice hours and shows what a goal change costs", () => {
+  const p = { ...example(), hoursPerWeek: 4 };
+  const start = new Date("2026-12-07T12:00:00Z");
+  // JavaScript, TypeScript, Node.js and Express.js remain: 4 skills × 4 h.
+  const now = forecast(p, start);
+  assert.deepEqual([now.hours, now.weeks], [16, 4]);
+  assert.equal(now.finish.toISOString().slice(0, 10), "2027-01-04");
+  p.skills["7"] = 1;
+  assert.equal(forecast(p, start).hours, 15);
+  const delta = compare(p, { ...p, targets: routes.delivery.targets }, start);
+  assert.equal(delta.time.before.hours, 15);
+  assert.equal(delta.time.after.hours, 16);
 });
-for (const [cause, request] of Object.entries({
-  unavailable: async () => {
-    throw new Error("unavailable");
-  },
-  timeout: async () => {
-    throw new DOMException("timed out", "TimeoutError");
-  },
-  overloaded: async () => new Response(null, { status: 503 }),
-  malformed: async () =>
-    Response.json({
-      choices: [{ message: { content: '{"task":"wrong shape"}' } }],
-    }),
-}))
-  test("model " + cause + " returns actionable offline practice", async () => {
-    const p = example(),
-      step = plan(p)[0];
-    const result = await coach(p, step, "15 minutes", request);
-    assert.equal(result.source, "offline");
-    assert.equal(result.check, step.check);
-    assert.equal(Object.keys(p.evidence).length, 0);
-  });
+test("brief matching finds catalog skills, prefers specific names and ignores noise", () => {
+  const brief =
+    "Build REST APIs in Go and Node, deploy on k8s with Terraform, use Postgres. Design skills are a plus.";
+  assert.deepEqual(
+    matchBrief(brief).map((m) => [m.key, m.quote]),
+    [["377", "REST"], ["52", "Go"], ["33", "Node"], ["88", "k8s"], ["152", "Terraform"], ["14", "Postgres"]],
+  );
+  assert.deepEqual(matchBrief("Let's go to market"), []);
+  assert.deepEqual(searchSkills("kube").map((s) => s.name), ["Kubernetes"]);
+  assert.deepEqual(searchSkills("container orchestration"), []);
+});

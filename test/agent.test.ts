@@ -1,0 +1,154 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Agent } from "../src/agent.ts";
+import { adaptExercise, proposeTargets, reviewEvidence } from "../src/coach.ts";
+import { example, plan } from "../src/planner.ts";
+import { answer, local, scripted, toolCall } from "./helpers.ts";
+
+const profile = example();
+const step = plan(profile)[0];
+const exercise = {
+  task: "Count events in a map.",
+  check: "Three events produce two results.",
+  bridge: "Use Map like a Python dictionary.",
+};
+const agentWith = (...replies: Parameters<typeof scripted>) => {
+  const fake = scripted(...replies);
+  return { agent: new Agent({ request: fake.request, env: local }), calls: fake.calls };
+};
+
+test("the coach sends goal, skills and focus, then validates the exercise", async () => {
+  const { agent, calls } = agentWith(answer(exercise));
+  const run = await adaptExercise(agent, profile, step, "ten minutes");
+  assert.equal(run.source, "model");
+  assert.deepEqual(run.value, exercise);
+  assert.match(JSON.stringify(calls[0].body.messages), /Python.*ten minutes/);
+  assert.deepEqual(calls[0].body.response_format, { type: "json_object" });
+});
+
+for (const [failure, reply] of Object.entries({
+  unreachable: new TypeError("fetch failed"),
+  timeout: new DOMException("timed out", "TimeoutError"),
+  http_error: new Response(null, { status: 503 }),
+  schema: answer({ task: "wrong shape" }),
+}))
+  test("a model " + failure + " falls back to the graph exercise", async () => {
+    const { agent } = agentWith(reply);
+    const run = await adaptExercise(agent, profile, step, "15 minutes");
+    assert.equal(run.source, "offline");
+    assert.equal(run.failure, failure);
+    assert.equal(run.value.check, step.check);
+    assert.equal(run.trace.at(-1)?.kind, "fallback");
+  });
+
+test("an invalid answer gets one repair attempt with the validation error", async () => {
+  const { agent, calls } = agentWith({ content: "Sure! Practice maps." }, answer(exercise));
+  const run = await adaptExercise(agent, profile, step, "focus");
+  assert.equal(run.source, "model");
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].body.messages.at(-1).content, /rejected: Reply contained no JSON/);
+  assert.ok(run.trace.some((t) => t.kind === "repair"));
+});
+
+test("brief analysis uses catalog tools and accepts only grounded targets", async () => {
+  const brief = "Ship our service to Kubernetes and keep the pipelines green.";
+  const { agent, calls } = agentWith(
+    toolCall("search_skills", { query: "kubernetes" }),
+    toolCall("get_skill", { id: "88" }),
+    answer({
+      goal: "Run the service on Kubernetes",
+      targets: [{ id: "88", reason: "The service ships to a cluster", quote: "to  kubernetes" }],
+    }),
+  );
+  const run = await proposeTargets(agent, profile, brief);
+  assert.equal(run.source, "model");
+  assert.deepEqual(run.value.targets.map((t) => t.key), ["88"]);
+  assert.equal(calls[0].body.tools.length, 2);
+  const toolReplies = calls[2].body.messages.filter((m: any) => m.role === "tool");
+  assert.match(toolReplies[0].content, /"name":"Kubernetes"/);
+  assert.match(toolReplies[1].content, /practicePrerequisites":\["Docker"\]/);
+  assert.equal(run.trace.filter((t) => t.kind === "tool").length, 2);
+});
+
+test("invented skill ids and invented quotes are rejected, then the offline matcher answers", async () => {
+  const brief = "We deploy with Docker and Terraform.";
+  const { agent, calls } = agentWith(
+    answer({ goal: "Deploy", targets: [{ id: "9999", reason: "x", quote: "Docker" }] }),
+    answer({ goal: "Deploy", targets: [{ id: "13", reason: "x", quote: "Docker Swarm clusters" }] }),
+  );
+  const run = await proposeTargets(agent, profile, brief);
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].body.messages.at(-1).content, /unknown skill ids 9999/);
+  assert.equal(run.source, "offline");
+  assert.equal(run.failure, "schema");
+  assert.match(run.trace.at(-1)!.note, /not exact words from the brief/);
+  assert.deepEqual(run.value.targets.map((t) => t.key), ["13", "152"]);
+  assert.equal(run.value.goal, "We deploy with Docker and Terraform");
+});
+
+test("a provider without tool support is retried with the catalog in the prompt", async () => {
+  const { agent, calls } = agentWith(
+    new Response(null, { status: 400 }),
+    answer({ goal: "Containers", targets: [{ id: "13", reason: "Named", quote: "docker" }] }),
+  );
+  const run = await proposeTargets(agent, profile, "Package everything with Docker please.");
+  assert.equal(run.source, "model");
+  assert.equal(calls[1].body.tools, undefined);
+  assert.match(calls[1].body.messages[1].content, /13: Docker/);
+});
+
+test("endless tool calls stop after four rounds", async () => {
+  const { agent, calls } = agentWith(toolCall("search_skills", { query: "x" }));
+  const run = await proposeTargets(agent, profile, "Something with Docker in it.");
+  assert.equal(run.failure, "tool_loop");
+  assert.equal(calls.length, 5);
+});
+
+test("repeated failures open the circuit so the coach stops waiting on a dead model", async () => {
+  const { agent, calls } = agentWith(new TypeError("fetch failed"));
+  for (let i = 0; i < 3; i++) await adaptExercise(agent, profile, step, "x");
+  assert.ok(agent.breaker().openUntil > Date.now());
+  const run = await adaptExercise(agent, profile, step, "x");
+  assert.equal(run.failure, "circuit_open");
+  assert.equal(calls.length, 3);
+  agent.reset();
+  assert.equal(agent.breaker().openUntil, 0);
+});
+
+test("a simulated fault applies once and the repair reaches the real model", async () => {
+  const { agent, calls } = agentWith(answer(exercise));
+  agent.fault = "invent";
+  const run = await adaptExercise(agent, profile, step, "x");
+  assert.equal(run.source, "model");
+  assert.equal(calls.length, 1);
+  assert.equal(agent.fault, "none");
+  assert.deepEqual(run.trace.map((t) => t.kind), ["fault", "model", "repair", "model"]);
+});
+
+test("remote endpoints need https; keys are sent but never traced", async () => {
+  const insecure = scripted(answer(exercise));
+  const off = new Agent({ request: insecure.request, env: { COACH_URL: "http://example.com/v1" } });
+  assert.equal((await adaptExercise(off, profile, step, "x")).failure, "disabled");
+  assert.equal(insecure.calls.length, 0);
+  const hosted = scripted(answer(exercise));
+  const agent = new Agent({
+    request: hosted.request,
+    env: { COACH_URL: "https://llm.example/v1/chat/completions", COACH_API_KEY: "test-key", COACH_MODEL: "m" },
+  });
+  const run = await adaptExercise(agent, profile, step, "x");
+  assert.equal(hosted.calls[0].headers.Authorization, "Bearer test-key");
+  assert.doesNotMatch(JSON.stringify(run.trace), /test-key/);
+  assert.equal(agent.describe(), "m at llm.example");
+});
+
+test("evidence review asks for a follow-up, and returns no verdict when offline", async () => {
+  const practice = { task: step.task, check: step.check };
+  const { agent } = agentWith(
+    answer({ verdict: "needs_more" , feedback: "You mention the mixed case only." }),
+    answer({ verdict: "needs_more", feedback: "You mention the mixed case only.", followUp: "What did the empty list return?" }),
+  );
+  const run = await reviewEvidence(agent, step, practice, "Grouped a mix of builds");
+  assert.equal(run.value?.followUp, "What did the empty list return?");
+  const offline = new Agent({ request: scripted(new TypeError("down")).request, env: local });
+  assert.equal((await reviewEvidence(offline, step, practice, "anything")).value, null);
+});

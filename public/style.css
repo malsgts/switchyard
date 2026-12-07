@@ -58,6 +58,7 @@ nav {
   gap: 1.6rem;
 }
 nav a {
+  white-space: nowrap;
   color: #c0d4d4;
   padding: 24px 0;
   border-bottom: 3px solid transparent;
@@ -341,6 +342,140 @@ article + article {
 }
 .panel form > a {
   margin-left: 0.5rem;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin: 0.4rem 0 0.6rem;
+}
+aside.offline,
+aside.probe {
+  border-color: #94691b;
+  background: #fff8e6;
+}
+aside p {
+  margin: 0.4rem 0 0;
+}
+.export {
+  margin: 1rem 0 0;
+  font-size: 0.9rem;
+}
+.map-wrap {
+  border-top: 1px solid var(--line);
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+}
+.map-scroll {
+  overflow-x: auto;
+  margin: 0.8rem 0 0.4rem;
+}
+svg.map {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 440px;
+  height: auto;
+  font-family: inherit;
+}
+.map .edge {
+  fill: none;
+  stroke: #7d9599;
+  stroke-width: 2;
+}
+.map .edge.family {
+  stroke: #b5c5c7;
+  stroke-dasharray: 5 5;
+}
+.map .node rect {
+  fill: white;
+  stroke: #b5c5c7;
+  stroke-width: 1.5;
+}
+.map .node.current rect {
+  fill: var(--pale);
+  stroke: var(--teal);
+  stroke-width: 3;
+}
+.map .node.covered rect {
+  fill: var(--navy);
+  stroke: var(--navy);
+}
+.map .label {
+  font-size: 13px;
+  font-weight: 650;
+  fill: var(--ink);
+}
+.map .sub {
+  font-size: 11px;
+  fill: var(--muted);
+}
+.map .covered .label,
+.map .covered .sub {
+  fill: white;
+}
+.proposal {
+  margin-bottom: 1.5rem;
+  border-top: 4px solid var(--teal);
+}
+ul.found {
+  padding-left: 1.1rem;
+}
+ul.found li {
+  display: list-item;
+  margin: 0.45rem 0;
+  padding: 0;
+}
+ul.found li:after {
+  display: none;
+}
+ul.found small {
+  display: block;
+}
+q {
+  color: var(--teal);
+}
+.badge {
+  display: inline-block;
+  font-size: 0.82rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 5px;
+  margin: 0.2rem 0 0.6rem;
+}
+.badge.coach {
+  background: var(--pale);
+  color: var(--teal);
+}
+.badge.self {
+  background: #f1ece0;
+  color: #6c5418;
+}
+.runs {
+  margin-top: 1.5rem;
+}
+ol.trace {
+  margin: 0 0 1rem;
+  font: 0.83rem/1.45 ui-monospace, monospace;
+}
+ol.trace li {
+  display: block;
+  padding: 0.15rem 0 0.15rem 0.7rem;
+  border-left: 2px solid var(--line);
+}
+ol.trace li:after {
+  display: none;
+}
+ol.trace b {
+  display: inline-block;
+  min-width: 5.5rem;
+  color: var(--muted);
+}
+ol.trace .t-fault b,
+ol.trace .t-fallback b {
+  color: #94691b;
+}
+ol.trace .t-tool b {
+  color: var(--teal);
 }
 :focus-visible {
   outline: 3px solid #e4a924;

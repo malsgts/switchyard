@@ -1,6 +1,7 @@
 import {
   catalog,
   compare,
+  forecast,
   levels,
   plan,
   routes,
@@ -8,7 +9,8 @@ import {
   type Profile,
   type Step,
 } from "./planner.ts";
-import type { Practice } from "./coach.ts";
+import { explain, type Practice, type Proposal, type Verdict } from "./coach.ts";
+import type { Failure, Fault, Run, TraceEvent } from "./agent.ts";
 
 class Markup {
   value: string;
@@ -36,17 +38,116 @@ function html(parts: TemplateStringsArray, ...values: unknown[]) {
   );
 }
 const on = (active: boolean, attribute: string) => (active ? attribute : "");
-export type Screen = "route" | "profile" | "edit" | "review" | "evidence";
-export type Result = { step: string; practice: Practice };
+const day = (date: Date) =>
+  date.toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" });
+const plural = (n: number, one: string, many = one + "s") =>
+  n + " " + (n === 1 ? one : many);
+const clip = (text: string, max: number) =>
+  text.length > max ? text.slice(0, max - 1) + "…" : text;
+
+export type Screen =
+  | "route"
+  | "profile"
+  | "edit"
+  | "review"
+  | "evidence"
+  | "brief"
+  | "log";
+export type Result = {
+  step: string;
+  source: "model" | "offline";
+  failure?: Failure;
+  practice: Practice;
+};
+export type PendingReview = { step: string; proof: string; verdict: Verdict };
+export type Draft = { goal: string; targets: string[]; proposal: Run<Proposal> };
+export type LoggedRun = {
+  at: string;
+  task: string;
+  source: "model" | "offline";
+  failure?: Failure;
+  trace: TraceEvent[];
+};
+export type CoachLog = {
+  runs: LoggedRun[];
+  endpoint: string;
+  breaker: { failures: number; openUntil: number };
+  fault: Fault;
+};
+type Options = {
+  candidate?: Profile;
+  result?: Result;
+  review?: PendingReview;
+  draft?: Draft;
+  log?: CoachLog;
+  notice?: string;
+};
+
+/** A left-to-right map: practice dependencies are solid, taxonomy families dashed. */
+function routeMap(steps: Step[], current?: string) {
+  const byKey = new Map(steps.map((s) => [s.key, s]));
+  const depth = new Map<string, number>();
+  const depthOf = (key: string, trail: string[] = []): number => {
+    if (depth.has(key)) return depth.get(key)!;
+    const needs = (byKey.get(key)?.needs ?? []).filter(
+      (n) => byKey.has(n) && !trail.includes(n),
+    );
+    const d = needs.length
+      ? 1 + Math.max(...needs.map((n) => depthOf(n, [...trail, key])))
+      : 0;
+    depth.set(key, d);
+    return d;
+  };
+  steps.forEach((s) => depthOf(s.key));
+  const columns: Step[][] = [];
+  for (const s of steps) (columns[depth.get(s.key)!] ??= []).push(s);
+  const W = 196, H = 62, NODE_W = 168, NODE_H = 46, PAD = 8;
+  const at = new Map<string, { x: number; y: number }>();
+  columns.forEach((col, c) =>
+    col.forEach((s, r) => at.set(s.key, { x: PAD + c * W, y: PAD + r * H })),
+  );
+  const width = PAD * 2 + (columns.length - 1) * W + NODE_W;
+  const height = PAD * 2 + (Math.max(...columns.map((c) => c.length)) - 1) * H + NODE_H;
+  const link = (from: string, to: string, kind: string) => {
+    const a = at.get(from)!, b = at.get(to)!;
+    const x1 = a.x + NODE_W, y1 = a.y + NODE_H / 2, x2 = b.x, y2 = b.y + NODE_H / 2;
+    if (x2 <= x1) return "";
+    const mid = (x1 + x2) / 2;
+    return html`<path class="${kind}" d="M${x1} ${y1} C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}" />`;
+  };
+  const edges = steps.flatMap((s) => {
+    const parent = catalog.find((n) => n.key === s.key)?.parent_id;
+    const family = parent && byKey.has(String(parent)) && !s.needs.includes(String(parent));
+    return [
+      ...s.needs.filter((n) => byKey.has(n)).map((n) => link(n, s.key, "edge")),
+      family ? link(String(parent), s.key, "edge family") : "",
+    ];
+  });
+  return html`<svg class="map" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="map-title">
+    <title id="map-title">Route map of ${steps.length} skills</title>
+    ${edges}
+    ${steps.map((s) => {
+      const p = at.get(s.key)!;
+      const state = s.status === "practice" ? (s.key === current ? "current" : "practice") : "covered";
+      return html`<g class="node ${state}">
+        <rect x="${p.x}" y="${p.y}" width="${NODE_W}" height="${NODE_H}" rx="8" />
+        <text x="${p.x + 12}" y="${p.y + 20}" class="label">${clip(s.name, 21)}</text>
+        <text x="${p.x + 12}" y="${p.y + 36}" class="sub">${s.status === "proved" ? "evidence saved" : s.status === "known" ? "already skilled" : s.key === current ? "up next · " + s.hours + " h" : s.hours + " h"}</text>
+      </g>`;
+    })}
+  </svg>`;
+}
+
 export function page(
   profile: Profile,
   revision: number,
   screen: Screen,
-  options: { candidate?: Profile; result?: Result; notice?: string } = {},
+  options: Options = {},
 ) {
   const steps = plan(profile),
     next = steps.find((s) => s.status === "practice"),
-    covered = steps.filter((s) => s.status !== "practice");
+    covered = steps.filter((s) => s.status !== "practice"),
+    time = forecast(profile);
   const version = html`<input
     type="hidden"
     name="revision"
@@ -80,13 +181,15 @@ export function page(
   }
   function practice(step: Step) {
     const result =
-      options.result?.step === step.key ? options.result.practice : undefined;
+      options.result?.step === step.key ? options.result : undefined;
+    const pending =
+      options.review?.step === step.key ? options.review : undefined;
     const saved = profile.adaptations?.[step.key];
     const active = saved?.goal === profile.goal ? saved : undefined;
     return html`<section class="practice">
       <div>
         <span class="kicker"
-          >${active ? "Coach practice" : "Next practice"}</span
+          >${active ? "Coach practice" : "Next practice"} · about ${step.hours} h</span
         >
         <h2>${step.name}</h2>
         <p>${active?.task ?? step.task}</p>
@@ -108,19 +211,27 @@ export function page(
           ><button class="secondary">Ask coach</button>
         </form>
         ${result
-          ? html`<aside role="status">
+          ? html`<aside role="status" class="${result.source}">
               <strong
                 >${result.source === "model"
-                  ? "Local model response · exercise saved"
+                  ? "Model response · exercise saved"
                   : "Coach unavailable · your exercise is still ready"}</strong
               >${result.source === "offline"
-                ? html`<p>${result.bridge}</p>`
+                ? html`<p>${explain(result.failure)}. ${result.practice.bridge}</p>
+                    <a href="/log">See what happened</a>`
                 : ""}
             </aside>`
           : ""}
       </details>
-      <details>
+      <details ${on(!!pending, "open")}>
         <summary>Record completion</summary>
+        ${pending
+          ? html`<aside role="status" class="probe">
+              <strong>The coach wants one more detail</strong>
+              <p>${pending.verdict.feedback}</p>
+              <p><b>${pending.verdict.followUp}</b></p>
+            </aside>`
+          : ""}
         <form method="post" action="/complete">
           ${version}<input type="hidden" name="key" value="${step.key}" /><label
             >What did you run or observe?<textarea
@@ -129,8 +240,18 @@ export function page(
               maxlength="500"
               name="proof"
               placeholder="Describe your result and the edge case you checked."
-            ></textarea></label
-          ><button>Save evidence and continue</button>
+            >${pending?.proof ?? ""}</textarea></label
+          >
+          <div class="actions">
+            <button name="mode" value="review">
+              ${pending ? "Send the added detail" : "Check with coach and continue"}
+            </button>
+            <button class="secondary" name="mode" value="self">
+              Save as self-reported
+            </button>
+          </div>
+          <small>The coach compares your note with the pass condition. You
+            decide what is saved.</small>
         </form>
       </details>
     </section>`;
@@ -160,6 +281,15 @@ export function page(
                 : "records"}</span
             >
           </div>
+          ${time.hours
+            ? html`<div>
+                <strong>≈${time.hours} h</strong
+                ><span
+                  >left · done by ${day(time.finish)} at ${time.pace}
+                  h/week</span
+                >
+              </div>`
+            : ""}
         </div>
         <div class="columns">
           <section class="route">
@@ -192,6 +322,13 @@ export function page(
                   </li>`,
               )}
             </ol>
+            <details class="map-wrap">
+              <summary>Route map</summary>
+              <div class="map-scroll">${routeMap(steps, next?.key)}</div>
+              <small>Solid lines are practice prerequisites. Dashed lines are
+                taxonomy families, which never block a step.</small>
+            </details>
+            <p class="export"><a href="/export.md" download>Export route as Markdown</a></p>
           </section>
           ${next
             ? practice(next)
@@ -220,6 +357,14 @@ export function page(
 ${profile.experience}</textarea
             >
           </label>
+          <label
+            >Practice hours per week<input
+              type="number"
+              name="hoursPerWeek"
+              min="1"
+              max="40"
+              value="${time.pace}"
+          /></label>
           <h2>Skills and levels</h2>
           <p>
             Independent and advanced skills count toward your goal. Familiar
@@ -259,43 +404,98 @@ ${profile.experience}</textarea
             ${catalog.map((s) => html`<option value="${s.name}"></option>`)}</datalist
           ><button>Save profile</button>
         </form>`,
-    edit: () =>
-      html`<p class="kicker">Route editor</p>
+    edit: () => {
+      const draft = options.draft;
+      const proposal = draft?.proposal;
+      return html`<p class="kicker">Route editor</p>
         <h1>Change your destination</h1>
         <p class="intro">
-          Choose a starting route or edit the skills for your own project.
+          Choose a starting route, edit the skills for your own project, or
+          <a href="/brief">start from a job post or project brief</a>.
         </p>
-        <div class="presets">
-          ${Object.entries(routes).map(
-            ([id, r]) =>
-              html`<form method="post" action="/review">
-                ${version}<input
-                  type="hidden"
-                  name="preset"
-                  value="${id}"
-                /><button class="secondary">${r.title}</button>
-              </form>`,
-          )}
-        </div>
+        ${proposal
+          ? html`<section class="panel proposal">
+              <p class="kicker">
+                ${proposal.source === "model" ? "Coach proposal" : "Offline match"}
+              </p>
+              <h2>Skills found in your brief</h2>
+              ${proposal.source === "offline"
+                ? html`<p>
+                    ${explain(proposal.failure)}, so Switchyard matched catalog
+                    names in your text instead. <a href="/log">See the trace</a>
+                  </p>`
+                : html`<p>
+                    Every skill below is a real catalog entry and quotes your
+                    brief. ${plural(proposal.trace.filter((t) => t.kind === "tool").length, "tool call")}.
+                  </p>`}
+              ${proposal.value.targets.length
+                ? html`<ul class="found">
+                    ${proposal.value.targets.map(
+                      (t) =>
+                        html`<li>
+                          <b>${skillName(t.key)}</b> <q>${t.quote}</q>
+                          <small>${t.reason}</small>
+                        </li>`,
+                    )}
+                  </ul>`
+                : html`<p>No catalog skills were named. Choose targets below.</p>`}
+              <p>Uncheck anything you do not need, add your own, then preview.</p>
+            </section>`
+          : html`<div class="presets">
+              ${Object.entries(routes).map(
+                ([id, r]) =>
+                  html`<form method="post" action="/review">
+                    ${version}<input
+                      type="hidden"
+                      name="preset"
+                      value="${id}"
+                    /><button class="secondary">${r.title}</button>
+                  </form>`,
+              )}
+            </div>`}
         <form class="panel" action="/review" method="post">
           ${version}<label
             >Goal<input
               name="goal"
               required
               maxlength="100"
-              value="${profile.goal}"
+              value="${draft?.goal ?? profile.goal}"
           /></label>
           <h2>Target skills</h2>
-          ${skillList(profile.targets, "target")}<label
+          ${skillList(draft?.targets ?? profile.targets, "target")}<label
             >Add a custom target<input
               name="extra"
               maxlength="48"
               placeholder="e.g. Release runbooks" /></label
           ><button>Preview changes</button>
+        </form>`;
+    },
+    brief: () =>
+      html`<p class="kicker">Gap analysis</p>
+        <h1>Start from a brief</h1>
+        <p class="intro">
+          Paste a job post, a ticket or a project description. The coach
+          searches Proxify's skill catalog with tools and must quote your text
+          for every skill it proposes. Without a model, Switchyard matches
+          catalog names directly. Nothing changes until you preview and apply.
+        </p>
+        <form class="panel" action="/brief" method="post">
+          <label
+            >Brief<textarea
+              name="brief"
+              required
+              minlength="20"
+              maxlength="4000"
+              rows="10"
+              placeholder="We are hiring a backend engineer to build REST APIs in Go, deploy them to Kubernetes with Terraform and run CI on GitHub Actions…"
+            ></textarea></label
+          ><button>Find the skills</button> <a href="/edit">Back to the editor</a>
         </form>`,
     review: () => {
       const candidate = options.candidate!,
         delta = compare(profile, candidate);
+      const { before, after } = delta.time;
+      const change = after.hours - before.hours;
       return html`<p class="kicker">Route preview</p>
         <h1>${candidate.goal}</h1>
         <section class="panel">
@@ -311,6 +511,13 @@ ${profile.experience}</textarea
                 html`<dt>${title}</dt>
                   <dd>${list(items as string[])}</dd>`,
             )}
+            <dt>Time to finish</dt>
+            <dd>
+              ${before.hours} h → ${after.hours} h
+              (${change > 0 ? "+" : ""}${change} h). Finish moves from
+              ${day(before.finish)} to ${day(after.finish)} at ${after.pace}
+              h/week.
+            </dd>
           </dl>
           <form method="post" action="/apply">
             ${version}<input
@@ -328,23 +535,26 @@ ${profile.experience}</textarea
         <h1>Evidence notebook</h1>
         <section class="panel">
           ${Object.entries(profile.evidence).length
-            ? Object.entries(profile.evidence).map(
-                ([k, proof]) =>
-                  html`<article>
-                    <span class="kicker"
-                      >${steps.some((s) => s.key === k)
-                        ? "On this route"
-                        : "Saved from another route"}</span
-                    >
-                    <h2>${skillName(k)}</h2>
-                    ${profile.criteria?.[k]
-                      ? html`<p>
-                          <b>Pass condition</b> ${profile.criteria[k]}
-                        </p>`
-                      : ""}
-                    <p>${proof}</p>
-                  </article>`,
-              )
+            ? Object.entries(profile.evidence).map(([k, proof]) => {
+                const review = profile.reviews?.[k];
+                return html`<article>
+                  <span class="kicker"
+                    >${steps.some((s) => s.key === k)
+                      ? "On this route"
+                      : "Saved from another route"}</span
+                  >
+                  <h2>${skillName(k)}</h2>
+                  ${profile.criteria?.[k]
+                    ? html`<p><b>Pass condition</b> ${profile.criteria[k]}</p>`
+                    : ""}
+                  <p>${proof}</p>
+                  <p class="badge ${review?.by === "coach" ? "coach" : "self"}">
+                    ${review?.by === "coach"
+                      ? "Coach reviewed · " + (review.feedback ?? "")
+                      : "Self-reported"}
+                  </p>
+                </article>`;
+              })
             : html`<h2>Your first piece of evidence</h2>
                 <p>
                   Complete the next practice and record the result. Your
@@ -352,7 +562,74 @@ ${profile.experience}</textarea
                 </p>
                 <a href="/">Open your route</a>`}
         </section>`,
+    log: () => {
+      const log = options.log!;
+      const label: Record<Fault, string> = {
+        none: "Nothing",
+        timeout: "Time out",
+        server_error: "Return HTTP 503",
+        malformed: "Answer in prose",
+        invent: "Invent skills",
+      };
+      return html`<p class="kicker">Agent transparency</p>
+        <h1>Coach log</h1>
+        <section class="panel">
+          <dl>
+            <dt>Model endpoint</dt>
+            <dd>${log.endpoint}</dd>
+            <dt>Circuit</dt>
+            <dd>
+              ${log.breaker.openUntil
+                ? "Paused until " + new Date(log.breaker.openUntil).toLocaleTimeString("en")
+                : "Closed · " + plural(log.breaker.failures, "failure") + " in a row"}
+            </dd>
+            <dt>Next model request</dt>
+            <dd>${log.fault === "none" ? "Sent normally" : "Will be replaced: " + label[log.fault]}</dd>
+          </dl>
+          <h2>Failure drill</h2>
+          <p>
+            Make the next model request fail on purpose, then use the coach.
+            The route, exercise and evidence must stay usable.
+          </p>
+          <form class="actions" method="post" action="/fault">
+            ${(["timeout", "server_error", "malformed", "invent"] as const).map(
+              (f) =>
+                html`<button class="secondary" name="fault" value="${f}">${label[f]}</button>`,
+            )}<button name="fault" value="reset">Clear and reset</button>
+          </form>
+        </section>
+        <section class="panel runs">
+          <h2>Recent runs</h2>
+          ${log.runs.length
+            ? log.runs.map(
+                (r) =>
+                  html`<article>
+                    <p class="kicker">
+                      ${new Date(r.at).toLocaleTimeString("en")} · ${r.task}
+                    </p>
+                    <p class="badge ${r.source === "model" ? "coach" : "self"}">
+                      ${r.source === "model" ? "Validated model answer" : "Fallback · " + explain(r.failure)}
+                    </p>
+                    <ol class="trace">
+                      ${r.trace.map(
+                        (t) =>
+                          html`<li class="t-${t.kind}">
+                            <b>${t.kind}</b> ${t.note}${t.ms === undefined ? "" : " · " + t.ms + " ms"}
+                          </li>`,
+                      )}
+                    </ol>
+                  </article>`,
+              )
+            : html`<p>No coach runs yet. Ask the coach on your route.</p>`}
+        </section>`;
+    },
   };
+  const tabs: [Screen, string, string][] = [
+    ["route", "/", "Route"],
+    ["profile", "/profile", "Profile"],
+    ["evidence", "/evidence", "Evidence"],
+    ["log", "/log", "Coach log"],
+  ];
   return (
     "<!doctype html>" +
     html`<html lang="en">
@@ -367,14 +644,10 @@ ${profile.experience}</textarea
           <div class="frame">
             <a class="brand" href="/"><i aria-hidden="true">⑂</i> Switchyard</a>
             <nav aria-label="Workspace">
-              <a ${screen === "route" ? "class=active" : ""} href="/">Route</a
-              ><a ${screen === "profile" ? "class=active" : ""} href="/profile"
-                >Profile</a
-              ><a
-                ${screen === "evidence" ? "class=active" : ""}
-                href="/evidence"
-                >Evidence</a
-              >
+              ${tabs.map(
+                ([s, href, label]) =>
+                  html`<a ${screen === s ? "class=active" : ""} href="${href}">${label}</a>`,
+              )}
             </nav>
             <span class="learner">${profile.name}</span>
           </div>
@@ -387,4 +660,35 @@ ${profile.experience}</textarea
       </body>
     </html>`.value
   );
+}
+
+/** A portable copy of the route and evidence for notes, tickets or a mentor. */
+export function markdown(profile: Profile) {
+  const steps = plan(profile),
+    time = forecast(profile);
+  const line = (s: Step) =>
+    "- [" + (s.status === "practice" ? " " : "x") + "] **" + s.name + "** — " +
+    (s.status === "proved" ? "evidence saved" : s.status === "known" ? "already skilled" : "practice, about " + s.hours + " h") +
+    "  \n  " + s.why;
+  const evidence = Object.entries(profile.evidence).map(([k, proof]) => {
+    const review = profile.reviews?.[k];
+    return [
+      "### " + skillName(k),
+      profile.criteria?.[k] ? "- Pass condition: " + profile.criteria[k] : "",
+      "- Result: " + proof,
+      "- " + (review?.by === "coach" ? "Coach reviewed: " + (review.feedback ?? "") : "Self-reported"),
+    ].filter(Boolean).join("\n");
+  });
+  return [
+    "# " + profile.goal,
+    "",
+    profile.name + " · " + plural(steps.length, "skill") + " · about " + time.hours + " h left at " + time.pace + " h/week" + (time.hours ? " (done by " + day(time.finish) + ")" : ""),
+    "",
+    "## Route",
+    ...steps.map(line),
+    "",
+    "## Evidence",
+    evidence.length ? evidence.join("\n\n") : "No evidence yet.",
+    "",
+  ].join("\n");
 }
