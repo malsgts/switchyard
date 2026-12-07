@@ -1,47 +1,104 @@
 # Switchyard
 
-Switchyard builds a learning route from the skills a developer already has and the project they want to ship. Change the destination and inspect the difference before committing to a new path. Completed practice stays in the evidence notebook and counts again when the skill returns.
+Switchyard builds a learning route from the skills a developer already has and the work they want to do next. Paste a job post or project brief and a coach agent turns it into grounded targets from Proxify's skill graph. Practice in small, checkable steps and let the coach review what you observed. Change destination at any time: the preview shows what leaves, what carries over and how the finish date moves.
 
-Built in **TypeScript on Node.js** for Proxify’s *Go beyond your stack*. The [49-second screen recording](demo/switchyard.mp4) follows a fictional Python developer from a typed API to a deployment project, including a real local model response and an unavailable model endpoint.
+Built in **TypeScript on Node.js** (Proxify *Go beyond your stack*, Close tier from a Python home stack). It has no runtime dependencies: just `node:http`, `node:sqlite` and native type stripping.
 
 ## Run locally
 
-Use Node.js 24 or newer. From the repository root run `npm start` and open the [local workspace](http://127.0.0.1:4317). The server uses built-in Node modules. A new browser profile starts with an editable example learner, Alex.
-
-For development, run `npm ci`, `npm run check` and `npm test`. Integration tests create their own temporary database and loopback server.
-
-## Try the full workflow
-
-1. Open **Profile**, change the experience and add Docker at the Independent level. Save the profile.
-2. Open **Route**. The typed API goal credits PostgreSQL and orders the remaining practice. JavaScript supports both TypeScript and Node.js.
-3. Under **Adapt this exercise**, ask for a ten-minute JavaScript Map exercise based on Python dictionaries. A valid model response saves the personalized task, its pass condition and its connection to existing knowledge.
-4. Do the exercise. Use **Record completion** to document what you observed. The next skill becomes active.
-5. Open **Edit goal** and choose **Deploy a service with confidence**. Inspect the preview, then apply the change. Docker and Git count toward the new goal. **Evidence** keeps the completed JavaScript exercise and its original pass condition. Switching back restores the credit.
-6. Try a custom project by editing its goal and target skills. The catalog contains all 100 starter skills, and the editor also accepts a custom target.
-
-## Local AI coach
-
-The app runs without a model. To enable personalized coaching, install Ollama, run its local service, and use `ollama pull qwen2.5:1.5b`. The default endpoint is `http://127.0.0.1:11434/v1/chat/completions`. On **Ask coach**, the app sends the learner’s goal, work experience, skill levels, next skill and request to the configured loopback endpoint. A valid response changes the current exercise. Only the learner can mark it complete.
-
-Alternatively, point the app at a local llama.cpp server. This was the configuration used for the recording, with the official Qwen2.5-1.5B-Instruct Q4_K_M model loaded from a local file.
+Use Node.js 24 or newer.
 
 ```sh
-llama-server -m ./qwen2.5-1.5b-instruct-q4_k_m.gguf --alias switchyard --host 127.0.0.1 --port 18376
-# In a second terminal
-COACH_URL=http://127.0.0.1:18376/v1/chat/completions COACH_MODEL=switchyard npm start
+npm start            # http://127.0.0.1:4317
+npm ci && npm run check && npm test   # development
 ```
 
-To reproduce an outage, stop the model process and ask for another adaptation. The original or last saved exercise stays usable, and Switchyard explains the fallback. A connection error, timeout, unsuccessful status, or invalid response leaves the route and evidence intact. The application performs no model downloads.
+A new browser profile starts with an editable synthetic learner, Alex. The app works with no model at all: every agent feature has a deterministic fallback.
+
+## The five capabilities
+
+| Capability | Where to see it |
+|---|---|
+| Skill profile | **Profile**: name, experience, skills at Familiar/Independent/Advanced, weekly practice hours. The goal is a role, a project or a stack. |
+| Gap analysis | **Edit goal → start from a brief**. The coach maps the text to catalog skills, and you add or remove targets before previewing. The route shows what is missing, already skilled or proven. |
+| Learning path | **Route**: ordered practice steps from explicit prerequisites, a route map, hour estimates and a finish date. |
+| Progress check | **Record completion**: the coach checks your note against the pass condition, asks one follow-up if needed, then the next step becomes active. **Preview changes** shows added, removed and retained skills, banked evidence and the time delta before a goal change. |
+| Agent feature | Brief → route, exercise adaptation and evidence review, plus the **Coach log**, which shows every tool call, retry and fallback, and has a failure drill. |
+
+## The coach agent
+
+`src/agent.ts` is a small runtime for any OpenAI-compatible chat endpoint. Each job in `src/coach.ts` declares a system prompt, optional tools, a strict output validator and a fallback:
+
+- **Brief → route.** A tool loop with `search_skills` and `get_skill` over the 100-skill catalog. A proposed target is accepted only when its id exists in the catalog and its quote appears in the brief. Invented ids and invented quotes are rejected. The fallback is a deterministic matcher (`src/matcher.ts`) with aliases such as k8s, Postgres and GKE.
+- **Adapt exercise.** Rewrites the current exercise around the learner's focus and known skills. A validated answer is saved with the goal it belongs to.
+- **Review evidence.** Compares the learner's note with the pass condition and returns `meets` or `needs_more` plus a follow-up question. The learner can always save the note as self-reported, so the coach never blocks progress.
+
+When a call fails:
+
+| Failure | What happens |
+|---|---|
+| Timeout, unreachable endpoint, HTTP error | Graph-based exercise, offline matcher or a self-reported save, plus a plain-language reason in the UI |
+| Prose, malformed JSON, wrong schema, invented skills | One repair turn that feeds the validation error back, then the fallback |
+| Provider rejects tool definitions (HTTP 400) | Retried once with the catalog in the prompt instead of tools |
+| Endless tool calls | Stopped after four rounds |
+| Three failures in a row | Circuit opens for 30 s, so learners stop waiting on a dead model |
+
+Every run is stored in the `agent_runs` table (last 100 per learner) and shown under **Coach log**. The **Failure drill** there makes the next model request time out, return 503, answer in prose or invent skills, so each path can be shown live.
+
+### Choosing a model
+
+| Variable | Default | Notes |
+|---|---|---|
+| `COACH_URL` | `http://127.0.0.1:11434/v1/chat/completions` (Ollama) | Any OpenAI-compatible endpoint. Plain `http` is accepted only for loopback; use `off` to disable. |
+| `COACH_MODEL` | `qwen2.5:1.5b` | |
+| `COACH_API_KEY` | none | Sent as a bearer token to hosted providers. Read from the environment only; never stored or logged. |
+| `COACH_TIMEOUT_MS` | `45000` | Budget for a whole run, including tool rounds and repair. |
+
+```sh
+# Local, with Ollama
+ollama pull qwen2.5:7b && COACH_MODEL=qwen2.5:7b npm start
+
+# Local, with llama.cpp (tool calls need --jinja)
+llama-server -m ./qwen2.5-7b-instruct-q4_k_m.gguf --jinja --alias switchyard --port 18376
+COACH_URL=http://127.0.0.1:18376/v1/chat/completions COACH_MODEL=switchyard npm start
+
+# Hosted, OpenAI-compatible
+COACH_URL=https://<provider>/v1/chat/completions COACH_MODEL=<model> COACH_API_KEY=<key> npm start
+```
+
+If a small model's tool calls are unreliable, try a 7B model. Either way, the repair turn, the grounding checks and the tool-less retry keep bad answers out of the route.
 
 ## How the planner works
 
-The organizer's taxonomy supplies stable IDs and skill families. An explicit practice dependency table orders supported learning sequences. For example, Express.js requires a Node.js exercise, while a taxonomy classification such as Kotlin’s Android parent does not become a blanket requirement. Independently known or advanced targets satisfy their branch. Learners at the Familiar level still practice. Goals outside the curated exercises use a project-based task that the local model can adapt.
+The organizer's taxonomy supplies stable ids and skill families. A separate, explicit practice-dependency table orders learning. For example, Express.js needs a Node.js exercise, but Kotlin's Android parent never becomes a blanket requirement. The route map draws dependencies as solid lines and families as dashed lines. Independent or Advanced knowledge satisfies a branch; Familiar learners still practice, with a quarter less time planned. Evidence is stored by skill id, so it counts again whenever the skill returns to a route.
 
-A route change is a preview until applied. Profile revisions prevent stale tabs or delayed model responses from overwriting newer work. An opaque, browser-specific cookie selects the learner's SQLite record. Runtime data is stored in the ignored file `data/switchyard.sqlite`; `SWITCHYARD_DB` overrides it, and `PORT` changes the HTTP port. This is a local, single-device workspace. Evidence is self-reported and retained until the local database is removed.
+A route change is a preview until applied. Profile revisions stop stale tabs or slow model responses from overwriting newer work. An opaque, browser-specific cookie selects the learner's SQLite record in the ignored `data/switchyard.sqlite` (`SWITCHYARD_DB` overrides it; `PORT` changes the port). This is a local, single-device workspace that only answers on loopback.
+
+## Extensions
+
+- Brief → route with grounded quotes, and an offline matcher
+- Coach review of evidence, with coach-reviewed and self-reported badges
+- Coach log with agent traces, a circuit breaker and a failure drill
+- Weekly-hours forecast, and the time cost of a goal change in the preview
+- Route map (server-rendered SVG, no client JavaScript)
+- Markdown export of the route and evidence
+- Route previews with retained evidence (v1)
+
+## Project layout
+
+```
+src/planner.ts   taxonomy, practice dependencies, route planning, forecast
+src/matcher.ts   deterministic skill matching (agent tool + offline fallback)
+src/agent.ts     OpenAI-compatible agent runtime: tools, validation, repair, breaker, faults
+src/coach.ts     the three coaching jobs and their output contracts
+src/server.ts    HTTP routes, SQLite persistence, revision checks
+src/view.ts      server-rendered HTML, route map, Markdown export
+test/            node:test suites with a scripted model endpoint
+```
 
 ## Review materials
 
 - [Decision log](.worklog/README.md)
-- [Redacted build session](.worklog/session.jsonl) containing the participant request, assistant updates and tool-event timeline. Tool arguments, tool outputs and account metadata are omitted.
+- [Redacted build session, v1](.worklog/session.jsonl)
 - [Agent configuration](AGENTS.md)
 - [Official challenge brief](CHALLENGE.md) and [original starter repository](https://github.com/proxify-hackathons/go-beyond-your-stack-starter)
