@@ -21,6 +21,15 @@ const OUT = process.env.DEMO_DIR ?? "demo/recording";
 const BRIEF =
   "Platform engineer: ship our Go services to Kubernetes with Terraform, run CI on GitHub Actions and keep PostgreSQL migrations safe. Docker experience required.";
 
+try {
+  await fetch(BASE, { signal: AbortSignal.timeout(3000) });
+} catch {
+  console.error(
+    "Switchyard is not answering at " + BASE + ".\n" +
+      "Start the model, then the app in another terminal (see README, \"Choosing a model\"), and run this again.",
+  );
+  process.exit(1);
+}
 mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
 const context = await browser.newContext({
