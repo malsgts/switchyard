@@ -84,6 +84,15 @@ A route change is a preview until applied. Profile revisions stop stale tabs or 
 - Markdown export of the route and evidence
 - Route previews with retained evidence (v1)
 
+## Recording the demo
+
+`demo/record-demo.mjs` drives a fresh synthetic learner through every capability and the failure drill, with captions, and saves `demo/recording/switchyard-demo.mp4`. Captions follow what actually happened, so a run without a model is labeled as such.
+
+```sh
+npx -y playwright@1 install chromium        # first time only
+npx -y -p playwright@1 node demo/record-demo.mjs
+```
+
 ## Project layout
 
 ```
@@ -99,6 +108,7 @@ test/            node:test suites with a scripted model endpoint
 ## Review materials
 
 - [Decision log](.worklog/README.md)
-- [Redacted build session, v1](.worklog/session.jsonl)
+- [Redacted build session, v1 (Codex)](.worklog/session.jsonl)
+- [Redacted build session, v2 agent upgrade (Claude)](.worklog/session-claude.jsonl)
 - [Agent configuration](AGENTS.md)
 - [Official challenge brief](CHALLENGE.md) and [original starter repository](https://github.com/proxify-hackathons/go-beyond-your-stack-starter)

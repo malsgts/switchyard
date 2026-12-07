@@ -89,3 +89,11 @@
 - **Agent's role** Claude implemented the forecast, map and export, and checked the screens at desktop and mobile widths with a headless browser.
 - **Commits** See D8 trailers.
 - **Looking back** Flat estimates are honest about their precision. Calibrating them from recorded completion times would be the next step.
+
+## D9. Record the demo with a script, and never with a stub model
+
+- **When / area** Day 4, demo and tooling.
+- **Context** The video must show the agent working. The agent's machines could not download model weights, and a scripted stub would look identical on screen.
+- **Options considered** Record by hand; record against a stub; a recorder script that runs against whatever model the app is configured with.
+- **Choice and why** `demo/record-demo.mjs` drives a fresh synthetic learner through every capability and the failure drill. Captions are chosen from what actually appears on screen, so a take without a model says so. The final take runs on the participant's machine against a local model.
+- **Agent's role** Claude wrote and ran the recorder against the real app with no model, and declined to present stub output as model answers.
