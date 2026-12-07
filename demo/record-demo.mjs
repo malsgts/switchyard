@@ -5,8 +5,9 @@
 //   2. Start the app in another terminal:
 //        COACH_URL=http://127.0.0.1:18376/v1/chat/completions COACH_MODEL=switchyard npm start
 //   3. Record:
-//        npx -y playwright@1 install chromium      # first time only
-//        npx -y -p playwright@1 node demo/record-demo.mjs
+//        npm i --no-save playwright@1 && npx playwright install chromium   # first time only
+//        node demo/record-demo.mjs
+//      (--no-save keeps package.json and the lockfile free of the recorder.)
 //
 // Output: demo/recording/switchyard-demo.mp4 (or .webm when ffmpeg is missing).
 // Each run starts a fresh synthetic learner, so it can be repeated until the take is good.

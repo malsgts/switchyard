@@ -89,8 +89,8 @@ A route change is a preview until applied. Profile revisions stop stale tabs or 
 `demo/record-demo.mjs` drives a fresh synthetic learner through every capability and the failure drill, with captions, and saves `demo/recording/switchyard-demo.mp4`. Captions follow what actually happened, so a run without a model is labeled as such.
 
 ```sh
-npx -y playwright@1 install chromium        # first time only
-npx -y -p playwright@1 node demo/record-demo.mjs
+npm i --no-save playwright@1 && npx playwright install chromium   # first time only
+node demo/record-demo.mjs
 ```
 
 ## Project layout
