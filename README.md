@@ -2,7 +2,7 @@
 
 Switchyard builds a learning route from the skills a developer already has and the work they want to do next. Paste a job post or project brief and a coach agent turns it into grounded targets from Proxify's skill graph. Practice in small, checkable steps and let the coach review what you observed. Change destination at any time: the preview shows what leaves, what carries over and how the finish date moves.
 
-**Demo video (1:47):** [demo/switchyard.mp4](demo/switchyard.mp4), recorded with `demo/record-demo.mjs` against a local qwen2.5:7b.
+**Demo video (1:47):** [watch on YouTube](https://youtu.be/kGc5844fIwI) · [demo/switchyard.mp4](demo/switchyard.mp4), recorded with `demo/record-demo.mjs` against a local qwen2.5:7b.
 
 Built in **TypeScript on Node.js** (Proxify *Go beyond your stack*, Close tier from a Python home stack). It has no runtime dependencies: just `node:http`, `node:sqlite` and native type stripping.
 
