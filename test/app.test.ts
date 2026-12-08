@@ -8,6 +8,17 @@ import type { AddressInfo } from "node:net";
 import { application, type AppOptions } from "../src/server.ts";
 import { answer, local, scripted, toolCall } from "./helpers.ts";
 
+/** A second browser profile against an already running server. */
+async function serveAs(url: string) {
+  const entry = await fetch(url);
+  const headers = { cookie: entry.headers.get("set-cookie")!.split(";")[0] };
+  return {
+    get: (path: string) => fetch(url + path, { headers }),
+    post: (path: string, values: Record<string, string>) =>
+      fetch(url + path, { method: "POST", headers, redirect: "manual", body: new URLSearchParams(values) }),
+  };
+}
+
 async function serve(file: string, options: AppOptions) {
   const server = application(file, options);
   server.listen(0, "127.0.0.1");
@@ -17,6 +28,7 @@ async function serve(file: string, options: AppOptions) {
   const headers = { cookie: entry.headers.get("set-cookie")!.split(";")[0] };
   return {
     server,
+    url,
     get: (path: string) => fetch(url + path, { headers }),
     post: (path: string, values: Record<string, string>) =>
       fetch(url + path, {
@@ -179,6 +191,9 @@ test("a brief becomes grounded targets, the coach reviews evidence and every run
   assert.match(proposal, /value="88"\s*checked/);
   assert.match(proposal, /Also named in your brief[\s\S]*Docker <q>Docker<\/q>/);
   assert.match(proposal, /value="13"\s*checked/);
+  const scoped = await (await app.post("/brief", { brief: "We deploy every service to Kubernetes; Docker is out of scope for now." })).text();
+  assert.doesNotMatch(scoped, /Also named in your brief/);
+  assert.doesNotMatch(scoped, /value="13"\s*checked/);
   assert.match(await (await app.post("/review", { revision: "0", goal: "Operate services on Kubernetes", target: "88" })).text(), /Time to finish/);
 
   const probe = await app.post("/complete", { revision: "0", key: "7", proof: "Grouped a mix of builds." });
@@ -197,6 +212,13 @@ test("a brief becomes grounded targets, the coach reviews evidence and every run
   for (const line of [/Brief to route/, /search_skills/, /Review evidence/, /Simulated timeout/, /Sent normally/])
     assert.match(log, line);
   assert.equal((await app.post("/fault", { fault: "explode" })).status, 400);
+
+  // A drill armed by one learner never reaches another.
+  assert.equal((await app.post("/fault", { fault: "timeout" })).status, 303);
+  const other = await serveAs(app.url);
+  assert.match(await (await other.get("/log")).text(), /Sent normally/);
+  assert.match(await (await other.post("/coach", { revision: "0", focus: "anything" })).text(), /exercise saved/);
+  assert.match(await (await app.get("/log")).text(), /Will be replaced: Time out/);
 
   const exported = await app.get("/export.md");
   assert.match(exported.headers.get("content-type")!, /text\/markdown/);

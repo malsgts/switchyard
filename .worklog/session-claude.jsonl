@@ -27,3 +27,17 @@
 {"timestamp": "2026-12-07T18:00:30Z", "role": "user", "text": "Go ahead with 2 and 3"}
 {"event": "tool_calls", "tools": ["Bash", "device_bash", "Write", "device_commit_files"]}
 {"role": "assistant", "text": "No model weights are reachable from either agent machine, so the agent will not present a stub's output as model answers. Wrote demo/record-demo.mjs: a Playwright script that records the full captioned demo against whatever model the app is configured with, and picks captions from what actually happened. Ran it against the real app with no model to produce a draft that shows the fallback paths. The participant records the final take with a local model. Wrote this log."}
+{"timestamp": "2026-12-07T18:22:00Z", "role": "user", "text": "Did you check this GitHub site and consider the requirements there? https://github.com/proxify-hackathons/go-beyond-your-stack-starter"}
+{"event": "tool_calls", "tools": ["Bash", "device_bash"]}
+{"role": "assistant", "text": "The starter's README, skill graph and stack tiers match the repo copies. Its work-log template has rules the log did not follow: template fields, commit hashes, entries in the same commit as the code, and trailers on the last line. Reformatted the log, disclosed the gaps that history cannot fix, and logged D9 in the recorder commit."}
+{"timestamp": "2026-12-08T14:51:00Z", "role": "user", "text": "(screenshot: ollama command not found)"}
+{"role": "assistant", "text": "Walked through installing Ollama, starting it and pulling qwen2.5:7b, then running the app and the recorder."}
+{"timestamp": "2026-12-08T19:24:00Z", "role": "user", "text": "Both are up"}
+{"event": "tool_calls", "tools": ["browser:navigate", "browser:form_input", "browser:computer", "browser:find", "device_bash"]}
+{"role": "assistant", "text": "First live run against qwen2.5:7b: brief analysis fired 37 tool calls in one turn and timed out, then fell back. Added a tool budget (6 calls per round, 2 rounds, then a tool-free final turn) and matcher hints. Live runs then succeeded for all three coach jobs. Tuned the review follow-up so it asks what was observed rather than for code."}
+{"timestamp": "2026-12-08T19:35:00Z", "role": "user", "text": "(screenshot: recorder saved demo/recording/switchyard-demo.webm)"}
+{"event": "tool_calls", "tools": ["device_stage_files", "Bash", "Read", "device_bash"]}
+{"role": "assistant", "text": "Reviewed the take frame by frame. The model kept 2 of 6 named skills, one caption claimed covered skills that were not covered, and the review fell back because the scripted note fit the original exercise. Added the 'also named' union, made the captions read the screen, and changed the note. The second take (1:53) was accurate throughout and was converted to MP4."}
+{"timestamp": "2026-12-08T19:51:00Z", "role": "user", "text": "(screenshots: Codex review with four findings: wrong-skill quotes, excluded skills reselected, drills shared across learners, missing same-column map edges)"}
+{"event": "tool_calls", "tools": ["device_bash"]}
+{"role": "assistant", "text": "Verified all four against the code and fixed each with a regression test (28 tests pass). Committed the 1:53 take over the v1 video and logged the cross-agent review as D10."}

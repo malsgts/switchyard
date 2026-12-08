@@ -107,17 +107,22 @@ function routeMap(steps: Step[], current?: string) {
   steps.forEach((s) => depthOf(s.key));
   const columns: Step[][] = [];
   for (const s of steps) (columns[depth.get(s.key)!] ??= []).push(s);
-  const W = 196, H = 62, NODE_W = 168, NODE_H = 46, PAD = 8;
+  const W = 196, H = 62, NODE_W = 168, NODE_H = 46, PAD = 8, GUTTER = 22;
   const at = new Map<string, { x: number; y: number }>();
   columns.forEach((col, c) =>
-    col.forEach((s, r) => at.set(s.key, { x: PAD + c * W, y: PAD + r * H })),
+    col.forEach((s, r) => at.set(s.key, { x: GUTTER + c * W, y: PAD + r * H })),
   );
-  const width = PAD * 2 + (columns.length - 1) * W + NODE_W;
+  const width = GUTTER + PAD + (columns.length - 1) * W + NODE_W;
   const height = PAD * 2 + (Math.max(...columns.map((c) => c.length)) - 1) * H + NODE_H;
   const link = (from: string, to: string, kind: string) => {
     const a = at.get(from)!, b = at.get(to)!;
-    const x1 = a.x + NODE_W, y1 = a.y + NODE_H / 2, x2 = b.x, y2 = b.y + NODE_H / 2;
-    if (x2 <= x1) return "";
+    const y1 = a.y + NODE_H / 2, y2 = b.y + NODE_H / 2;
+    // Same column: an arc in the left gutter, so family links are never dropped.
+    if (a.x === b.x)
+      return html`<path class="${kind}" d="M${a.x} ${y1} C${a.x - GUTTER} ${y1} ${a.x - GUTTER} ${y2} ${b.x} ${y2}" />`;
+    // Left to right, or right to left when a family parent sits further along.
+    const forward = a.x < b.x;
+    const x1 = forward ? a.x + NODE_W : a.x, x2 = forward ? b.x : b.x + NODE_W;
     const mid = (x1 + x2) / 2;
     return html`<path class="${kind}" d="M${x1} ${y1} C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}" />`;
   };

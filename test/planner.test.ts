@@ -9,7 +9,8 @@ import {
   plan,
   routes,
 } from "../src/planner.ts";
-import { matchBrief, searchSkills } from "../src/matcher.ts";
+import { excludedSkills, matchBrief, mentions, searchSkills } from "../src/matcher.ts";
+import { page } from "../src/view.ts";
 
 test("the official taxonomy groups skills without inventing dependencies", () => {
   const p = { ...example(), targets: ["124", "26", "49"] };
@@ -73,4 +74,18 @@ test("brief matching finds catalog skills, prefers specific names and ignores no
   assert.deepEqual(matchBrief("Let's go to market"), []);
   assert.deepEqual(searchSkills("kube").map((s) => s.name), ["Kubernetes"]);
   assert.deepEqual(searchSkills("container orchestration"), []);
+});
+test("skills a brief rules out are not matched, and quotes must name their skill", () => {
+  const brief =
+    "Ship in Go. Kubernetes is explicitly out of scope; Docker is not required, but Terraform is. We deploy without Jenkins. Use Redis but not MongoDB.";
+  assert.deepEqual(matchBrief(brief).map((m) => m.key), ["52", "152", "19"]);
+  assert.deepEqual([...excludedSkills(brief)].sort(), ["12", "13", "72", "88"]);
+  assert.deepEqual([...excludedSkills("Kubernetes is out of scope. Later we move to Kubernetes.")], []);
+  assert.ok(mentions("88", "deploy to k8s"));
+  assert.ok(!mentions("88", "Ship in Go"));
+  assert.ok(mentions("221", "a public API"));
+});
+test("the route map keeps family links between skills in the same column", () => {
+  const html = page({ ...example(), goal: "Observe deploys", targets: ["177", "134"] }, 0, "route");
+  assert.match(html, /<path class="edge family" d="M22 31 C0 31 0 93 22 93"/);
 });

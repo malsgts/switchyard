@@ -6,8 +6,9 @@ import {
   type Failure,
   type Invalid,
   type Run,
+  type RunOptions,
 } from "./agent.ts";
-import { matchBrief, searchSkills } from "./matcher.ts";
+import { excludedSkills, matchBrief, mentions, searchSkills } from "./matcher.ts";
 import {
   catalog,
   levels,
@@ -59,6 +60,7 @@ export function adaptExercise(
   profile: Profile,
   step: Step,
   focus: string,
+  options?: RunOptions,
 ): Promise<Run<Practice>> {
   const skills = known(profile);
   return agent.run<Practice>({
@@ -93,7 +95,7 @@ export function adaptExercise(
         : "Start with the smallest reproducible example.",
     }),
     invented: { task: "Done", check: "", bridge: "You already passed this skill." },
-  });
+  }, options);
 }
 
 // ------------------------------------------------------------------- brief
@@ -107,7 +109,9 @@ export function proposeTargets(
   agent: Agent,
   profile: Profile,
   brief: string,
+  options?: RunOptions,
 ): Promise<Run<Proposal>> {
+  const excluded = excludedSkills(brief);
   const tools = [
     {
       name: "search_skills",
@@ -178,20 +182,29 @@ export function proposeTargets(
       if (!Array.isArray(raw.targets) || !raw.targets.length)
         return { invalid: "targets must be a non-empty array" };
       const unknown: string[] = [],
+        ruledOut: string[] = [],
         ungrounded: string[] = [],
+        unrelated: string[] = [],
         targets: Target[] = [];
       for (const item of raw.targets.slice(0, MAX_TARGETS)) {
         const key = String(item?.id ?? "");
         const quote = String(item?.quote ?? "").trim();
         // Only real catalog ids count; free-text skills are the learner's call.
         if (!catalog.some((n) => n.key === key) || !validKey(key)) unknown.push(key || "(missing)");
+        else if (excluded.has(key)) ruledOut.push(skillName(key));
         else if (quote.length < 2 || !squash(brief).includes(squash(quote))) ungrounded.push(skillName(key));
+        // A real quote is not enough: it has to name the skill it supports.
+        else if (!mentions(key, quote)) unrelated.push(skillName(key));
         else if (!targets.some((t) => t.key === key))
           targets.push({ key, quote: clip(quote, 160), reason: clip(String(item?.reason ?? "Required by the brief"), 200) });
       }
       if (unknown.length) return { invalid: "unknown skill ids " + unknown.join(", ") + "; use ids from search_skills" };
+      if (ruledOut.length)
+        return { invalid: "the brief rules out " + ruledOut.join(", ") + "; leave them out" };
       if (ungrounded.length)
         return { invalid: "quotes for " + ungrounded.join(", ") + " are not exact words from the brief" };
+      if (unrelated.length)
+        return { invalid: "quotes for " + unrelated.join(", ") + " do not name the skill; quote the words that mention it" };
       return { goal: String(raw.goal).trim(), targets };
     },
     fallback,
@@ -199,7 +212,7 @@ export function proposeTargets(
       goal: "Become a quantum blockchain architect",
       targets: [{ id: "9999", reason: "Synergy", quote: "quantum ledger mesh" }],
     },
-  });
+  }, options);
 }
 
 // ------------------------------------------------------------------ review
@@ -211,6 +224,7 @@ export function reviewEvidence(
   step: Step,
   practice: { task: string; check: string },
   proof: string,
+  options?: RunOptions,
 ): Promise<Run<Verdict | null>> {
   return agent.run<Verdict | null>({
     name: "Review evidence",
@@ -234,5 +248,5 @@ export function reviewEvidence(
     // No model, no verdict: the learner's own record stands.
     fallback: () => null,
     invented: { verdict: "passed!!", feedback: "" },
-  });
+  }, options);
 }

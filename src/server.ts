@@ -104,6 +104,8 @@ export type AppOptions = AgentOptions;
 export function application(file: string, options: AppOptions = {}) {
   if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });
   const agent = new Agent(options);
+  /** Armed failure drills, one per learner, consumed by that learner's next coach call. */
+  const drills = new Map<string, Fault>();
   const db = new DatabaseSync(file);
   db.exec(`PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS profiles (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL);
@@ -198,7 +200,12 @@ export function application(file: string, options: AppOptions = {}) {
           trace: JSON.parse(String(r.trace)) as TraceEvent[],
         }),
       );
-      return { runs, endpoint: agent.describe(), breaker: agent.breaker(), fault: agent.fault };
+      return { runs, endpoint: agent.describe(), breaker: agent.breaker(), fault: drills.get(id) ?? "none" };
+    }
+    function drill() {
+      const fault = drills.get(id);
+      drills.delete(id);
+      return fault ? { fault } : {};
     }
     if (req.method === "GET") {
       if (path === "/export.md") {
@@ -223,8 +230,10 @@ export function application(file: string, options: AppOptions = {}) {
       // Neither action changes the profile, so they skip the revision check.
       if (path === "/fault") {
         const choice = data.get("fault") ?? "";
-        if (choice === "reset") agent.reset();
-        else if ((faults as readonly string[]).includes(choice)) agent.fault = choice as Fault;
+        if (choice === "reset") {
+          drills.delete(id);
+          agent.reset();
+        } else if ((faults as readonly string[]).includes(choice)) drills.set(id, choice as Fault);
         else throw new InputError("Choose a listed failure.");
         res.writeHead(303, { Location: "/log" }).end();
         return;
@@ -232,7 +241,7 @@ export function application(file: string, options: AppOptions = {}) {
       if (path === "/brief") {
         const brief = field(data, "brief", 4000);
         if (brief.length < 20) throw new InputError("Paste at least a sentence or two of the brief.");
-        const run = record(id, await proposeTargets(agent, profile, brief));
+        const run = record(id, await proposeTargets(agent, profile, brief, drill()));
         const chosen = run.value.targets.map((t) => t.key);
         // Small models skip technologies the brief names outright; keep them, pre-checked.
         const alsoNamed =
@@ -293,7 +302,7 @@ export function application(file: string, options: AppOptions = {}) {
         const adapted = profile.adaptations?.[next.key];
         const current = adapted?.goal === profile.goal ? adapted : next;
         if (path === "/coach") {
-          const run = record(id, await adaptExercise(agent, profile, next, field(data, "focus", 350)));
+          const run = record(id, await adaptExercise(agent, profile, next, field(data, "focus", 350), drill()));
           const result = { step: next.key, source: run.source, failure: run.failure, practice: run.value };
           if (run.source === "model") {
             const withExercise: Profile = {
@@ -323,7 +332,7 @@ export function application(file: string, options: AppOptions = {}) {
         let review: Review = { by: "learner" };
         saved = "self";
         if (data.get("mode") !== "self") {
-          const run = record(id, await reviewEvidence(agent, next, current, proof));
+          const run = record(id, await reviewEvidence(agent, next, current, proof, drill()));
           if (run.value?.verdict === "needs_more") {
             // The learner decides: add detail, or save it as self-reported.
             render(page(profile, revision, "route", { review: { step: next.key, proof, verdict: run.value } }));

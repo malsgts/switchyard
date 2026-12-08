@@ -53,6 +53,8 @@ export type Run<T> = {
   failure?: Failure;
   trace: TraceEvent[];
 };
+/** Per-run options: a drill armed by one learner applies only to their run. */
+export type RunOptions = { fault?: Fault };
 export type AgentOptions = {
   request?: typeof fetch;
   env?: Record<string, string | undefined>;
@@ -105,8 +107,6 @@ export class Agent {
   #env: Record<string, string | undefined>;
   #failures = 0;
   #openUntil = 0;
-  /** One-shot fault applied to the next model request, for demos and drills. */
-  fault: Fault = "none";
 
   constructor(options: AgentOptions = {}) {
     this.#request = options.request ?? fetch;
@@ -158,13 +158,16 @@ export class Agent {
   reset() {
     this.#failures = 0;
     this.#openUntil = 0;
-    this.fault = "none";
   }
 
-  async run<T>(task: AgentTask<T>): Promise<Run<T>> {
+  async run<T>(task: AgentTask<T>, options: RunOptions = {}): Promise<Run<T>> {
     const trace: TraceEvent[] = [];
+    // The drill replaces only the first request; repairs reach the real model.
+    const drill = { fault: options.fault ?? "none" };
+    const simulated = drill.fault !== "none";
     const offline = (failure: Failure, note: string): Run<T> => {
-      if (failure !== "disabled" && failure !== "circuit_open") {
+      // A drill says nothing about the provider's health, so it never trips the breaker.
+      if (!simulated && failure !== "disabled" && failure !== "circuit_open") {
         this.#failures += 1;
         if (this.#failures >= BREAKER_THRESHOLD) {
           this.#openUntil = Date.now() + 30_000;
@@ -195,7 +198,7 @@ export class Agent {
         const final = toolTurns >= MAX_TOOL_ROUNDS;
         let reply: Message;
         try {
-          reply = await this.#complete(config, task, final ? flatten(messages) : messages, final ? [] : tools, deadline, trace, attempt);
+          reply = await this.#complete(config, task, final ? flatten(messages) : messages, final ? [] : tools, deadline, trace, attempt, drill);
         } catch (error) {
           // Some local servers reject tool definitions; retry once with the
           // catalog in the prompt instead of failing the whole run.
@@ -286,10 +289,11 @@ export class Agent {
     deadline: number,
     trace: TraceEvent[],
     attempt: number,
+    drill: { fault: Fault },
   ): Promise<Message> {
     const started = Date.now();
-    const fault = this.fault;
-    this.fault = "none";
+    const fault = drill.fault;
+    drill.fault = "none";
     if (fault !== "none") trace.push({ kind: "fault", note: "Simulated " + fault.replace("_", " ") });
     let response: Response;
     try {

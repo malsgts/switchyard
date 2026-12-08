@@ -45,24 +45,65 @@ function pattern(term: string) {
     term.length <= 3 ? "gu" : "giu",
   );
 }
-const terms = catalog
-  .filter((node) => !tooBroad.has(node.key))
-  .flatMap((node) =>
-    [node.name, ...(aliases[node.key] ?? [])].map((term) => ({
-      key: node.key,
-      regex: pattern(term),
-    })),
-  );
+const allTerms = catalog.flatMap((node) =>
+  [node.name, ...(aliases[node.key] ?? [])].map((term) => ({
+    key: node.key,
+    regex: pattern(term),
+  })),
+);
+const terms = allTerms.filter((t) => !tooBroad.has(t.key));
+
+/** True when the text names the skill, by catalog name or a known alias. */
+export function mentions(key: string, text: string) {
+  return allTerms.some((t) => t.key === key && text.search(t.regex) >= 0);
+}
+
+/** Phrases that put a skill out of scope within their clause. */
+const NEGATION =
+  /\b(?:out of scope|not (?:required|needed|necessary|in scope|wanted|used|using)|no need for|without|avoid(?:ing)?|except|excluding|don['’]t|do not|won['’]t|will not|is not|isn['’]t|never)\b|^\s*not\b/i;
+/** Clause boundaries: sentence ends, semicolons, new lines and "but". */
+const BOUNDARY = /[.;!?\n]|\bbut\b/gi;
+function negatedSpans(text: string) {
+  const spans: [number, number][] = [];
+  let start = 0;
+  for (const hit of [...text.matchAll(BOUNDARY), { index: text.length, 0: "" }]) {
+    const clause = text.slice(start, hit.index);
+    if (NEGATION.test(clause)) spans.push([start, hit.index]);
+    start = hit.index + hit[0].length;
+  }
+  return spans;
+}
+
+type Hit = { key: string; start: number; end: number; quote: string };
+function hits(text: string) {
+  const negated = negatedSpans(text);
+  const found: (Hit & { excluded: boolean })[] = [];
+  for (const { key, regex } of terms)
+    for (const hit of text.matchAll(regex)) {
+      const start = hit.index;
+      found.push({
+        key,
+        start,
+        end: start + hit[0].length,
+        quote: hit[0],
+        excluded: negated.some(([a, b]) => start >= a && start < b),
+      });
+    }
+  return found;
+}
+
+/** Skills the text names only where it rules them out ("Kubernetes is out of scope"). */
+export function excludedSkills(text: string) {
+  const all = hits(text);
+  const wanted = new Set(all.filter((h) => !h.excluded).map((h) => h.key));
+  return new Set(all.filter((h) => h.excluded && !wanted.has(h.key)).map((h) => h.key));
+}
 
 export type Match = { key: string; quote: string };
 
-/** Finds catalog skills named in free text, in order of first mention. */
+/** Finds catalog skills the text asks for, in order of first mention. */
 export function matchBrief(text: string, limit = 12): Match[] {
-  const found: { key: string; start: number; end: number; quote: string }[] =
-    [];
-  for (const { key, regex } of terms)
-    for (const hit of text.matchAll(regex))
-      found.push({ key, start: hit.index, end: hit.index + hit[0].length, quote: hit[0] });
+  const found: Hit[] = hits(text).filter((h) => !h.excluded);
   // Prefer the longest overlapping mention: "REST API" over "API".
   found.sort((a, b) => b.end - b.start - (a.end - a.start));
   const accepted: typeof found = [];

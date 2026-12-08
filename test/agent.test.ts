@@ -142,12 +142,42 @@ test("repeated failures open the circuit so the coach stops waiting on a dead mo
 
 test("a simulated fault applies once and the repair reaches the real model", async () => {
   const { agent, calls } = agentWith(answer(exercise));
-  agent.fault = "invent";
-  const run = await adaptExercise(agent, profile, step, "x");
+  const run = await adaptExercise(agent, profile, step, "x", { fault: "invent" });
   assert.equal(run.source, "model");
   assert.equal(calls.length, 1);
-  assert.equal(agent.fault, "none");
   assert.deepEqual(run.trace.map((t) => t.kind), ["fault", "model", "repair", "model"]);
+});
+
+test("simulated failures never count toward the shared circuit breaker", async () => {
+  const { agent, calls } = agentWith(answer(exercise));
+  for (let i = 0; i < 4; i++)
+    assert.equal((await adaptExercise(agent, profile, step, "x", { fault: "timeout" })).failure, "timeout");
+  assert.deepEqual(agent.breaker(), { failures: 0, openUntil: 0 });
+  assert.equal((await adaptExercise(agent, profile, step, "x")).source, "model");
+  assert.equal(calls.length, 1);
+});
+
+test("a real quote that does not name the skill is rejected", async () => {
+  const { agent, calls } = agentWith(
+    answer({ goal: "Go services", targets: [{ id: "88", reason: "Deploys", quote: "Ship in Go" }] }),
+    answer({ goal: "Go services", targets: [{ id: "52", reason: "Language", quote: "Ship in Go" }, { id: "88", reason: "Deploys", quote: "deploy to Kubernetes" }] }),
+  );
+  const run = await proposeTargets(agent, profile, "Ship in Go and deploy to Kubernetes.");
+  assert.match(calls[1].body.messages.at(-1).content, /quotes for Kubernetes do not name the skill/);
+  assert.equal(run.source, "model");
+  assert.deepEqual(run.value.targets.map((t) => t.key), ["52", "88"]);
+});
+
+test("a skill the brief rules out is rejected, and never offered as a candidate", async () => {
+  const brief = "Ship in Go. Kubernetes is explicitly out of scope.";
+  const { agent, calls } = agentWith(
+    answer({ goal: "Go services", targets: [{ id: "88", reason: "Deploys", quote: "Kubernetes" }] }),
+  );
+  const run = await proposeTargets(agent, profile, brief);
+  assert.doesNotMatch(calls[0].body.messages[1].content, /"id":"88"/);
+  assert.match(calls[1].body.messages.at(-1).content, /the brief rules out Kubernetes/);
+  assert.equal(run.source, "offline");
+  assert.deepEqual(run.value.targets.map((t) => t.key), ["52"]);
 });
 
 test("remote endpoints need https; keys are sent but never traced", async () => {
