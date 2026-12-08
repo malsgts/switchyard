@@ -86,6 +86,16 @@ test("skills a brief rules out are not matched, and quotes must name their skill
   assert.deepEqual([...excludedSkills("Deploy Go services without Kubernetes")], ["88"]);
   assert.deepEqual(matchBrief("Build in Go, Kubernetes is not required, and use Terraform").map((m) => m.key), ["52", "152"]);
   assert.deepEqual(matchBrief("We avoid Jenkins and deploy with GitHub Actions").map((m) => m.key), ["1183"]);
+  // Lists stay ruled out, and "not using" is a cue.
+  assert.deepEqual(matchBrief("Build in Go without Docker and Kubernetes").map((m) => m.key), ["52"]);
+  assert.deepEqual(matchBrief("Build in Go without Docker, Kubernetes or Jenkins").map((m) => m.key), ["52"]);
+  assert.deepEqual(matchBrief("Use Go. We are not using Kubernetes").map((m) => m.key), ["52"]);
+  assert.deepEqual(matchBrief("Use Go; the team isn't using Docker").map((m) => m.key), ["52"]);
+  assert.deepEqual(matchBrief("Use Terraform. Docker and Kubernetes are not required").map((m) => m.key), ["152"]);
+  assert.deepEqual(matchBrief("We use Kubernetes and Docker, not Jenkins.").map((m) => m.key), ["88", "13"]);
+  assert.deepEqual(matchBrief("Go services on Kubernetes; no Jenkins.").map((m) => m.key), ["52", "88"]);
+  // Optional is not excluded.
+  assert.deepEqual(matchBrief("Experience with Kubernetes is a plus, not required.").map((m) => m.key), ["88"]);
   assert.ok(mentions("88", "deploy to k8s"));
   assert.ok(!mentions("88", "Ship in Go"));
   assert.ok(mentions("221", "a public API"));

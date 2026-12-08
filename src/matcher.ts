@@ -60,52 +60,65 @@ export function mentions(key: string, text: string) {
 
 /** Cues that rule out what follows them: "without Kubernetes", "but not MongoDB". */
 const RULES_OUT_NEXT =
-  /\b(?:without|avoid(?:ing)?|except|excluding|no need for|don['’]t (?:use|need)|do not (?:use|need)|won['’]t (?:use|need)|will not (?:use|need)|never)\b|^\s*not\b/gi;
+  /\b(?:without|avoid(?:ing)?|except|excluding|no need for|(?:(?:are|is|am|were)\s+)?not using|(?:aren|isn|weren)['’]t using|no longer use|stop using|don['’]t (?:use|need)|do not (?:use|need)|won['’]t (?:use|need)|will not (?:use|need)|never)\b|(?:^|,)\s*not\b/gi;
+/** "no Jenkins": counts only when a skill follows directly. */
+const NO = /\bno\b/gi;
 /** Cues that rule out what precedes them: "Kubernetes is out of scope". */
 const RULES_OUT_PREVIOUS =
-  /\b(?:out of scope|not (?:required|needed|necessary|in scope|wanted|used)|is not|isn['’]t)\b/gi;
+  /\b(?:out of scope|not (?:required|needed|necessary|in scope|wanted|used)|(?:is|are) not(?!\s+using)|(?:isn|aren)['’]t(?!\s+using))\b/gi;
 /** Clause boundaries: sentence ends, semicolons, new lines and "but". */
 const BOUNDARY = /[.;!?\n]|\bbut\b/gi;
-/** A cue's reach also stops at a comma or a joining word within the clause. */
-const REACH = /,|\b(?:and|then|while|so)\b/gi;
+/** A cue's reach stops at a comma or joining word, unless it joins two skill names. */
+const REACH = /,|\b(?:and|or|then|while|so)\b/gi;
+
+type Hit = { key: string; start: number; end: number; quote: string };
 
 /** Character ranges a negation cue rules out; the rest of the clause is untouched. */
-function negatedSpans(text: string) {
+function negatedSpans(text: string, found: Hit[]) {
+  const starts = new Set(found.map((h) => h.start)),
+    ends = new Set(found.map((h) => h.end));
+  const skillAfter = (i: number) => starts.has(i + /^\s*(?:the\s+|an?\s+)?/i.exec(text.slice(i))![0].length);
+  const skillBefore = (i: number) => ends.has(i - /\s*$/.exec(text.slice(0, i))![0].length);
   const spans: [number, number][] = [];
   const clauses = [...text.matchAll(BOUNDARY)].map((b) => [b.index, b.index + b[0].length]);
   let start = 0;
   for (const [end, next] of [...clauses, [text.length, text.length]]) {
     const clause = text.slice(start, end);
-    const stops = [...clause.matchAll(REACH)].map((r) => r.index);
-    for (const cue of clause.matchAll(RULES_OUT_NEXT)) {
-      const until = stops.find((s) => s > cue.index) ?? clause.length;
-      spans.push([start + cue.index, start + until]);
+    const stops = [...clause.matchAll(REACH)].map((r) => ({
+      at: start + r.index,
+      after: start + r.index + r[0].length,
+      word: r[0].toLowerCase(),
+    }));
+    // "without Docker, Kubernetes and Jenkins": a list of skills stays ruled out.
+    const joinsSkills = (s: (typeof stops)[number], commas: boolean) =>
+      (s.word === "and" || s.word === "or" || (commas && s.word === ",")) && skillBefore(s.at) && skillAfter(s.after);
+    const nextCues = [
+      ...clause.matchAll(RULES_OUT_NEXT),
+      ...[...clause.matchAll(NO)].filter((n) => skillAfter(start + n.index + n[0].length)),
+    ];
+    for (const cue of nextCues) {
+      const from = start + cue.index;
+      const stop = stops.find((s) => s.at > from && !joinsSkills(s, true));
+      spans.push([from, stop?.at ?? end]);
     }
     for (const cue of clause.matchAll(RULES_OUT_PREVIOUS)) {
-      const from = stops.filter((s) => s < cue.index).at(-1) ?? 0;
-      spans.push([start + from, start + cue.index]);
+      const until = start + cue.index;
+      // Backwards, only "and"/"or" join: "Go, Kubernetes is not required" keeps Go.
+      const stop = stops.filter((s) => s.at < until && !joinsSkills(s, false)).at(-1);
+      spans.push([stop?.after ?? start, until]);
     }
     start = next;
   }
   return spans;
 }
 
-type Hit = { key: string; start: number; end: number; quote: string };
 function hits(text: string) {
-  const negated = negatedSpans(text);
-  const found: (Hit & { excluded: boolean })[] = [];
+  const raw: Hit[] = [];
   for (const { key, regex } of terms)
-    for (const hit of text.matchAll(regex)) {
-      const start = hit.index;
-      found.push({
-        key,
-        start,
-        end: start + hit[0].length,
-        quote: hit[0],
-        excluded: negated.some(([a, b]) => start >= a && start < b),
-      });
-    }
-  return found;
+    for (const hit of text.matchAll(regex))
+      raw.push({ key, start: hit.index, end: hit.index + hit[0].length, quote: hit[0] });
+  const negated = negatedSpans(text, raw);
+  return raw.map((h) => ({ ...h, excluded: negated.some(([a, b]) => h.start >= a && h.start < b) }));
 }
 
 /** Skills the text names only where it rules them out ("Kubernetes is out of scope"). */
