@@ -47,3 +47,10 @@
 {"timestamp": "2026-12-08T20:49:00Z", "role": "user", "text": "(screenshot: third Codex pass: keep exclusions across lists of skills; recognize 'not using' before a skill)"}
 {"event": "tool_calls", "tools": ["device_bash"]}
 {"role": "assistant", "text": "Exclusions now continue across 'and', 'or' and commas that join skill names, and 'not using', 'isn't using', 'no longer use', ', not X' and 'no X' are cues. Before handing back, also checked eight more phrasings beyond the review's examples; regression tests added, 29 pass."}
+{"timestamp": "2026-12-08T20:54:00Z", "role": "user", "text": "Everything is ready to be delivered, we need to do another recording"}
+{"role": "assistant", "text": "Added 'Jenkins is out of scope.' to the demo brief, with a caption that appears only if Jenkins is correctly left out."}
+{"timestamp": "2026-12-08T21:01:00Z", "role": "user", "text": "Done"}
+{"event": "tool_calls", "tools": ["device_stage_files", "Bash", "Read", "browser:navigate", "browser:computer", "browser:form_input"]}
+{"role": "assistant", "text": "Frame review showed Jenkins proposed and a quote that did not name its skill accepted. Probing the live app with a drill armed on the agent's own profile showed the server was still running code from before the review fixes. After a proper restart the same probe excluded Jenkins."}
+{"timestamp": "2026-12-08T21:06:00Z", "role": "user", "text": "Done"}
+{"role": "assistant", "text": "The 1:47 take is accurate: Jenkins is excluded, the coach review is saved, and the circuit stays closed under drills. The real model's own invented skill id (153) was rejected after the simulated one. Replaced the repository video."}
