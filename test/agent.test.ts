@@ -64,7 +64,11 @@ test("brief analysis uses catalog tools and accepts only grounded targets", asyn
   assert.equal(run.source, "model");
   assert.deepEqual(run.value.targets.map((t) => t.key), ["88"]);
   assert.equal(calls[0].body.tools.length, 2);
-  const toolReplies = calls[2].body.messages.filter((m: any) => m.role === "tool");
+  // The third request is the tool-free final turn, with tool results as text.
+  assert.equal(calls[2].body.tools, undefined);
+  const toolReplies = calls[2].body.messages
+    .filter((m: any) => m.role === "user" && m.content.startsWith("Tool result: "))
+    .map((m: any) => ({ content: m.content }));
   assert.match(toolReplies[0].content, /"name":"Kubernetes"/);
   assert.match(toolReplies[1].content, /practicePrerequisites":\["Docker"\]/);
   assert.equal(run.trace.filter((t) => t.kind === "tool").length, 2);
@@ -97,11 +101,32 @@ test("a provider without tool support is retried with the catalog in the prompt"
   assert.match(calls[1].body.messages[1].content, /13: Docker/);
 });
 
-test("endless tool calls stop after four rounds", async () => {
+test("the tool budget forces an answer, and a model that keeps calling tools falls back", async () => {
   const { agent, calls } = agentWith(toolCall("search_skills", { query: "x" }));
   const run = await proposeTargets(agent, profile, "Something with Docker in it.");
   assert.equal(run.failure, "tool_loop");
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].body.tools, undefined);
+  assert.ok(calls[2].body.messages.every((m: any) => m.role !== "tool" && !m.tool_calls));
+  assert.match(calls[2].body.messages.at(-1).content, /Reply now with the final JSON/);
+  assert.deepEqual(run.value.targets.map((t) => t.key), ["13"]);
+});
+
+test("a burst of tool calls is capped per round and the model still answers", async () => {
+  const burst = {
+    tool_calls: Array.from({ length: 37 }, (_, i) => ({ id: "b" + i, function: { name: "search_skills", arguments: JSON.stringify({ query: "q" + i }) } })),
+  };
+  const { agent, calls } = agentWith(
+    burst,
+    answer({ goal: "Containers", targets: [{ id: "13", reason: "Named", quote: "Docker" }] }),
+  );
+  const run = await proposeTargets(agent, profile, "Package everything with Docker please.");
+  assert.equal(run.source, "model");
+  const results = calls[1].body.messages.filter((m: any) => m.role === "tool");
+  assert.equal(results.length, 37);
+  assert.match(results[36].content, /Skipped/);
+  assert.ok(run.trace.some((t) => /Skipped 31/.test(t.note)));
+  assert.match(calls[0].body.messages[1].content, /"candidates":\[\{"id":"13"/);
 });
 
 test("repeated failures open the circuit so the coach stops waiting on a dead model", async () => {

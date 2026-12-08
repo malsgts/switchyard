@@ -146,6 +146,8 @@ export function proposeTargets(
       },
     },
   ];
+  const hints = () =>
+    matchBrief(brief, MAX_TARGETS).map((m) => ({ id: m.key, name: skillName(m.key), quote: m.quote }));
   const fallback = (): Proposal => {
     // The brief's opening phrase ("Backend engineer: …") is usually its title.
     const opening = brief.replace(/^[#*\-\s]+/, "").split(/[:.!?\n]/)[0].trim();
@@ -161,13 +163,14 @@ export function proposeTargets(
     name: "Brief to route",
     maxTokens: 700,
     system:
-      "You turn a job post or project brief into a learning goal. Use search_skills to find catalog ids for the technologies the brief requires, and get_skill when the learner's level matters. Only use ids returned by the tools. When done, reply with JSON only: {\"goal\": short goal under 100 characters, \"targets\": [{\"id\": catalog id, \"reason\": why the brief needs it (under 25 words), \"quote\": exact words copied from the brief}]}. Choose at most 8 targets, most important first. " +
+      "You turn a job post or project brief into a learning goal. candidates lists catalog skills a string matcher found in the brief; they may be incomplete or wrong. Use search_skills for requirements the candidates miss, and get_skill when the learner's level matters. Batch your calls: make at most two rounds of tool calls. Only use ids from candidates or tool results. When done, reply with JSON only: {\"goal\": short goal under 100 characters, \"targets\": [{\"id\": catalog id, \"reason\": why the brief needs it (under 25 words), \"quote\": exact words copied from the brief}]}. Choose at most 8 targets, most important first. " +
       DATA_RULE,
     tools,
-    input: { brief, learnerSkills: known(profile) },
+    input: { brief, learnerSkills: known(profile), candidates: hints() },
     toollessInput: {
       brief,
       learnerSkills: known(profile),
+      candidates: hints(),
       catalog: catalog.map((n) => n.key + ": " + n.name).join("; "),
     },
     parse(raw): Proposal | Invalid {

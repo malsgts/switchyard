@@ -76,7 +76,9 @@ class AgentError extends Error {
   }
 }
 const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
-const MAX_TOOL_TURNS = 4;
+/** Real small models can fire dozens of searches; keep the loop bounded. */
+const MAX_TOOL_ROUNDS = 2;
+const MAX_CALLS_PER_ROUND = 6;
 const BREAKER_THRESHOLD = 3;
 
 export const isInvalid = (value: unknown): value is Invalid =>
@@ -189,9 +191,11 @@ export class Agent {
     try {
       for (;;) {
         attempt += 1;
+        // Once the tool budget is spent, ask for the answer without tools.
+        const final = toolTurns >= MAX_TOOL_ROUNDS;
         let reply: Message;
         try {
-          reply = await this.#complete(config, task, messages, tools, deadline, trace, attempt);
+          reply = await this.#complete(config, task, final ? flatten(messages) : messages, final ? [] : tools, deadline, trace, attempt);
         } catch (error) {
           // Some local servers reject tool definitions; retry once with the
           // catalog in the prompt instead of failing the whole run.
@@ -209,13 +213,18 @@ export class Agent {
           throw error;
         }
         if (reply.tool_calls?.length) {
-          if (++toolTurns > MAX_TOOL_TURNS)
-            throw new AgentError("tool_loop", "Stopped after " + MAX_TOOL_TURNS + " tool rounds");
+          if (final || !tools.length)
+            throw new AgentError("tool_loop", "Kept calling tools after the tool budget was spent");
+          toolTurns += 1;
           messages.push(reply);
           reply.tool_calls.forEach((call, index) => {
             const id = call.id ?? "call_" + toolTurns + "_" + index;
             const tool = tools.find((t) => t.name === call.function.name);
             let output: unknown;
+            if (index >= MAX_CALLS_PER_ROUND) {
+              messages.push({ role: "tool", tool_call_id: id, content: JSON.stringify({ error: "Skipped: at most " + MAX_CALLS_PER_ROUND + " calls per round" }) });
+              return;
+            }
             try {
               const args =
                 typeof call.function.arguments === "string"
@@ -235,6 +244,12 @@ export class Agent {
             });
             messages.push({ role: "tool", tool_call_id: id, content: text });
           });
+          const skipped = reply.tool_calls.length - MAX_CALLS_PER_ROUND;
+          if (skipped > 0) trace.push({ kind: "tool", note: "Skipped " + skipped + " more call(s) over the per-round limit" });
+          if (toolTurns >= MAX_TOOL_ROUNDS) {
+            trace.push({ kind: "repair", note: "Tool budget spent; asking for the final answer" });
+            messages.push({ role: "user", content: "You have used your tool calls. Reply now with the final JSON only." });
+          }
           continue;
         }
         let problem: string;
@@ -350,6 +365,23 @@ export class Agent {
         return this.#request(url, init);
     }
   }
+}
+
+/**
+ * Rewrites tool turns as plain text so a final, tool-free request is valid
+ * for providers that reject tool messages without tool definitions.
+ */
+function flatten(messages: Message[]): Message[] {
+  return messages.map((m) =>
+    m.role === "tool"
+      ? { role: "user", content: "Tool result: " + m.content }
+      : m.tool_calls?.length
+        ? {
+            role: "assistant",
+            content: "Calling " + m.tool_calls.map((c) => c.function.name + " " + (typeof c.function.arguments === "string" ? c.function.arguments : JSON.stringify(c.function.arguments))).join("; "),
+          }
+        : m,
+  );
 }
 
 export function clip(text: string, max: number) {
