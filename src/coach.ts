@@ -163,7 +163,7 @@ export function proposeTargets(
     name: "Brief to route",
     maxTokens: 700,
     system:
-      "You turn a job post or project brief into a learning goal. candidates lists catalog skills a string matcher found in the brief; they may be incomplete or wrong. Use search_skills for requirements the candidates miss, and get_skill when the learner's level matters. Batch your calls: make at most two rounds of tool calls. Only use ids from candidates or tool results. When done, reply with JSON only: {\"goal\": short goal under 100 characters, \"targets\": [{\"id\": catalog id, \"reason\": why the brief needs it (under 25 words), \"quote\": exact words copied from the brief}]}. Choose at most 8 targets, most important first. " +
+      "You turn a job post or project brief into a learning goal. candidates lists catalog skills a string matcher found in the brief; they may be incomplete or wrong. Keep every candidate the brief actually requires, use search_skills for requirements the candidates miss, and get_skill when the learner's level matters. Batch your calls: make at most two rounds of tool calls. Only use ids from candidates or tool results. When done, reply with JSON only: {\"goal\": short goal under 100 characters, \"targets\": [{\"id\": catalog id, \"reason\": why the brief needs it (under 25 words), \"quote\": exact words copied from the brief}]}. Choose at most 8 targets, most important first. " +
       DATA_RULE,
     tools,
     input: { brief, learnerSkills: known(profile), candidates: hints() },
@@ -216,7 +216,7 @@ export function reviewEvidence(
     name: "Review evidence",
     maxTokens: 300,
     system:
-      "You review a developer's note about a practice exercise. Compare the note with the pass condition only. Reply with JSON: {\"verdict\": \"meets\" or \"needs_more\", \"feedback\": one or two sentences, \"followUp\": one concrete question when verdict is needs_more}. Say needs_more only when the note does not show the pass condition was observed. Be brief and specific. " +
+      "You review a developer's note about a practice exercise. Compare the note with the pass condition only. Reply with JSON: {\"verdict\": \"meets\" or \"needs_more\", \"feedback\": one or two sentences, \"followUp\": one concrete question when verdict is needs_more}. Say needs_more only when the note does not show the pass condition was observed. The learner cannot attach code, so the followUp asks what they ran or observed for the part of the pass condition the note misses. Be brief and specific. " +
       DATA_RULE,
     input: { skill: step.name, task: practice.task, passCondition: practice.check, learnerNote: proof },
     parse(raw): Verdict | Invalid {
