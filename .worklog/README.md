@@ -147,7 +147,7 @@
 - **Choice:** the participant ran Codex over the 11 commits since v1, and Claude fixed all four findings, each with a regression test. (1) A real quote could support the wrong skill: quotes now have to name the skill. (2) Skills a brief rules out ("Kubernetes is out of scope") came back through the matcher: negated clauses are now detected, and those skills are rejected everywhere. (3) Failure drills were shared by all learners: they are now scoped to the profile that armed them, and simulated failures no longer count toward the shared circuit breaker. (4) The route map dropped family links within one column: they are drawn as side arcs.
 - **Why:** the two P1s were exactly the kind of plausible-but-wrong gap the grounding checks were meant to stop, and neither agent's own tests had covered them. Trade-off: one more round of changes close to the deadline.
 - **Agent's role:** Codex reviewed and wrote the findings; Claude verified each against the code before fixing. Negation detection is clause-based and can misread phrases like "no Kubernetes experience required, we will teach it".
-- **Commits:** see `Decision: D10` trailers.
+- **Commits:** `a14d00b`
 - **Looking back:** worth doing earlier, after the first live-model run rather than after the final take.
 
 ## Anything else
