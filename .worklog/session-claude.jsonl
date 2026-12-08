@@ -41,3 +41,6 @@
 {"timestamp": "2026-12-08T19:51:00Z", "role": "user", "text": "(screenshots: Codex review with four findings: wrong-skill quotes, excluded skills reselected, drills shared across learners, missing same-column map edges)"}
 {"event": "tool_calls", "tools": ["device_bash"]}
 {"role": "assistant", "text": "Verified all four against the code and fixed each with a regression test (28 tests pass). Committed the 1:53 take over the v1 video and logged the cross-agent review as D10."}
+{"timestamp": "2026-12-08T20:39:00Z", "role": "user", "text": "(screenshots: second Codex pass with two findings: an exclusion removes a required skill; a partial word validates an unrelated skill)"}
+{"event": "tool_calls", "tools": ["device_bash"]}
+{"role": "assistant", "text": "Both were regressions from the first round of fixes. Negation cues now have a direction and stop at a comma or 'and', and quotes must match whole words in the brief. Added regression tests for both (29 pass) and updated D10."}

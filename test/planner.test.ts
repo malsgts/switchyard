@@ -81,6 +81,11 @@ test("skills a brief rules out are not matched, and quotes must name their skill
   assert.deepEqual(matchBrief(brief).map((m) => m.key), ["52", "152", "19"]);
   assert.deepEqual([...excludedSkills(brief)].sort(), ["12", "13", "72", "88"]);
   assert.deepEqual([...excludedSkills("Kubernetes is out of scope. Later we move to Kubernetes.")], []);
+  // A cue rules out only the skills on its side, up to a comma or "and".
+  assert.deepEqual(matchBrief("Deploy Go services without Kubernetes").map((m) => m.key), ["52"]);
+  assert.deepEqual([...excludedSkills("Deploy Go services without Kubernetes")], ["88"]);
+  assert.deepEqual(matchBrief("Build in Go, Kubernetes is not required, and use Terraform").map((m) => m.key), ["52", "152"]);
+  assert.deepEqual(matchBrief("We avoid Jenkins and deploy with GitHub Actions").map((m) => m.key), ["1183"]);
   assert.ok(mentions("88", "deploy to k8s"));
   assert.ok(!mentions("88", "Ship in Go"));
   assert.ok(mentions("221", "a public API"));

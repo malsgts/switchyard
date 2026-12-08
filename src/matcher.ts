@@ -58,18 +58,34 @@ export function mentions(key: string, text: string) {
   return allTerms.some((t) => t.key === key && text.search(t.regex) >= 0);
 }
 
-/** Phrases that put a skill out of scope within their clause. */
-const NEGATION =
-  /\b(?:out of scope|not (?:required|needed|necessary|in scope|wanted|used|using)|no need for|without|avoid(?:ing)?|except|excluding|don['’]t|do not|won['’]t|will not|is not|isn['’]t|never)\b|^\s*not\b/i;
+/** Cues that rule out what follows them: "without Kubernetes", "but not MongoDB". */
+const RULES_OUT_NEXT =
+  /\b(?:without|avoid(?:ing)?|except|excluding|no need for|don['’]t (?:use|need)|do not (?:use|need)|won['’]t (?:use|need)|will not (?:use|need)|never)\b|^\s*not\b/gi;
+/** Cues that rule out what precedes them: "Kubernetes is out of scope". */
+const RULES_OUT_PREVIOUS =
+  /\b(?:out of scope|not (?:required|needed|necessary|in scope|wanted|used)|is not|isn['’]t)\b/gi;
 /** Clause boundaries: sentence ends, semicolons, new lines and "but". */
 const BOUNDARY = /[.;!?\n]|\bbut\b/gi;
+/** A cue's reach also stops at a comma or a joining word within the clause. */
+const REACH = /,|\b(?:and|then|while|so)\b/gi;
+
+/** Character ranges a negation cue rules out; the rest of the clause is untouched. */
 function negatedSpans(text: string) {
   const spans: [number, number][] = [];
+  const clauses = [...text.matchAll(BOUNDARY)].map((b) => [b.index, b.index + b[0].length]);
   let start = 0;
-  for (const hit of [...text.matchAll(BOUNDARY), { index: text.length, 0: "" }]) {
-    const clause = text.slice(start, hit.index);
-    if (NEGATION.test(clause)) spans.push([start, hit.index]);
-    start = hit.index + hit[0].length;
+  for (const [end, next] of [...clauses, [text.length, text.length]]) {
+    const clause = text.slice(start, end);
+    const stops = [...clause.matchAll(REACH)].map((r) => r.index);
+    for (const cue of clause.matchAll(RULES_OUT_NEXT)) {
+      const until = stops.find((s) => s > cue.index) ?? clause.length;
+      spans.push([start + cue.index, start + until]);
+    }
+    for (const cue of clause.matchAll(RULES_OUT_PREVIOUS)) {
+      const from = stops.filter((s) => s < cue.index).at(-1) ?? 0;
+      spans.push([start + from, start + cue.index]);
+    }
+    start = next;
   }
   return spans;
 }

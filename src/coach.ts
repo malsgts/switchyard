@@ -103,6 +103,10 @@ export type Target = { key: string; reason: string; quote: string };
 export type Proposal = { goal: string; targets: Target[] };
 const MAX_TARGETS = 8;
 const squash = (value: string) => value.toLowerCase().replace(/\s+/g, " ").trim();
+const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The quote appears in the brief as whole words: "Java" is not in "JavaScript". */
+const quoted = (brief: string, quote: string) =>
+  new RegExp("(?<![\\p{L}\\p{N}])" + escapeRegex(squash(quote)) + "(?![\\p{L}\\p{N}])", "u").test(squash(brief));
 
 /** Turns a job post or project brief into catalog targets grounded in its text. */
 export function proposeTargets(
@@ -192,7 +196,7 @@ export function proposeTargets(
         // Only real catalog ids count; free-text skills are the learner's call.
         if (!catalog.some((n) => n.key === key) || !validKey(key)) unknown.push(key || "(missing)");
         else if (excluded.has(key)) ruledOut.push(skillName(key));
-        else if (quote.length < 2 || !squash(brief).includes(squash(quote))) ungrounded.push(skillName(key));
+        else if (quote.length < 2 || !quoted(brief, quote)) ungrounded.push(skillName(key));
         // A real quote is not enough: it has to name the skill it supports.
         else if (!mentions(key, quote)) unrelated.push(skillName(key));
         else if (!targets.some((t) => t.key === key))

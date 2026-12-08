@@ -168,6 +168,24 @@ test("a real quote that does not name the skill is rejected", async () => {
   assert.deepEqual(run.value.targets.map((t) => t.key), ["52", "88"]);
 });
 
+test("a negation keeps the skills it does not cover, and quotes must match whole words", async () => {
+  const { agent } = agentWith(
+    answer({ goal: "Deploy Go services", targets: [{ id: "52", reason: "Language", quote: "Go services" }] }),
+  );
+  const run = await proposeTargets(agent, profile, "Deploy Go services without Kubernetes");
+  assert.equal(run.source, "model");
+  assert.deepEqual(run.value.targets.map((t) => t.key), ["52"]);
+
+  const partial = agentWith(
+    answer({ goal: "Front end", targets: [{ id: "56", reason: "Language", quote: "Java" }] }),
+    answer({ goal: "Front end", targets: [{ id: "56", reason: "Language", quote: "Java" }] }),
+  );
+  const rejected = await proposeTargets(partial.agent, profile, "We build the front end in JavaScript.");
+  assert.match(partial.calls[1].body.messages.at(-1).content, /quotes for Java are not exact words/);
+  assert.equal(rejected.source, "offline");
+  assert.deepEqual(rejected.value.targets.map((t) => t.key), ["7"]);
+});
+
 test("a skill the brief rules out is rejected, and never offered as a candidate", async () => {
   const brief = "Ship in Go. Kubernetes is explicitly out of scope.";
   const { agent, calls } = agentWith(
