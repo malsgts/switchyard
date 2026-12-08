@@ -60,7 +60,13 @@ export type Result = {
   practice: Practice;
 };
 export type PendingReview = { step: string; proof: string; verdict: Verdict };
-export type Draft = { goal: string; targets: string[]; proposal: Run<Proposal> };
+export type Draft = {
+  goal: string;
+  targets: string[];
+  proposal: Run<Proposal>;
+  /** Skills the brief names that the model did not choose. */
+  alsoNamed?: { key: string; quote: string }[];
+};
 export type LoggedRun = {
   at: string;
   task: string;
@@ -439,6 +445,15 @@ ${profile.experience}</textarea
                     )}
                   </ul>`
                 : html`<p>No catalog skills were named. Choose targets below.</p>`}
+              ${draft?.alsoNamed?.length
+                ? html`<p class="also">
+                    <b>Also named in your brief</b> (matched by name, checked
+                    below):
+                    ${draft.alsoNamed.map((m, i) =>
+                      html`${i ? " · " : ""}${skillName(m.key)} <q>${m.quote}</q>`,
+                    )}
+                  </p>`
+                : ""}
               <p>Uncheck anything you do not need, add your own, then preview.</p>
             </section>`
           : html`<div class="presets">

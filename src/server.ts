@@ -34,6 +34,7 @@ import {
   type Profile,
   type Review,
 } from "./planner.ts";
+import { matchBrief } from "./matcher.ts";
 import { markdown, page, type LoggedRun, type Screen } from "./view.ts";
 
 const css = readFileSync(new URL("../public/style.css", import.meta.url));
@@ -232,12 +233,17 @@ export function application(file: string, options: AppOptions = {}) {
         const brief = field(data, "brief", 4000);
         if (brief.length < 20) throw new InputError("Paste at least a sentence or two of the brief.");
         const run = record(id, await proposeTargets(agent, profile, brief));
+        const chosen = run.value.targets.map((t) => t.key);
+        // Small models skip technologies the brief names outright; keep them, pre-checked.
+        const alsoNamed =
+          run.source === "model" ? matchBrief(brief, 8).filter((m) => !chosen.includes(m.key)) : [];
         render(
           page(profile, revision, "edit", {
             draft: {
               goal: run.value.goal,
-              targets: run.value.targets.map((t) => t.key),
+              targets: [...chosen, ...alsoNamed.map((m) => m.key)],
               proposal: run,
+              alsoNamed,
             },
           }),
         );

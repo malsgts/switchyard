@@ -114,7 +114,7 @@ if (await has("one more detail")) {
   await caption("Not enough evidence yet, so the coach asks one follow-up question", 3000);
   await page.fill("textarea[name=proof]", "");
   await page.locator("textarea[name=proof]").pressSequentially(
-    "Grouped a mix of builds by result; the empty list returned an empty summary.",
+    "Ran it on 5 sample events: got 2 success, 2 failure, 1 pending, matching my hand count. An empty array returned an empty result.",
     { delay: 25 },
   );
   await submit("Send the added detail");
@@ -141,7 +141,13 @@ await caption("Targets can be added or removed before anything changes", 2200);
 await submit("Preview changes");
 await caption("Before switching: what leaves, what carries over and how the finish date moves", 4200);
 await submit("Apply this route");
-await caption("The new route credits Docker and PostgreSQL, which Alex already knows", 3000);
+const known = await page.locator("li.step-known .step-name").allInnerTexts();
+await caption(
+  known.length
+    ? known.join(", ") + (known.length === 1 ? " already counts" : " already count") + ", so practice starts at the first gap"
+    : "Practice starts at the first skill Alex is missing",
+  3000,
+);
 
 // Evidence survives the change
 await page.getByRole("link", { name: "Evidence", exact: true }).click();

@@ -74,11 +74,11 @@
 - **Area:** agent feature
 - **Context:** the v1 coach rewrote one exercise, and gap analysis was still manual checkbox work.
 - **Options considered:** a bigger single prompt; one call with the whole catalog in the prompt; a tool loop over the skill graph.
-- **Choice:** a tool loop (`search_skills`, `get_skill`) that turns a pasted brief into targets. A target counts only if its ID is in `skills.json` and its quote appears in the brief. If the provider rejects tools, the catalog goes into the prompt instead.
+- **Choice:** a tool loop (`search_skills`, `get_skill`) that turns a pasted brief into targets. A target counts only if its ID is in `skills.json` and its quote appears in the brief. If the provider rejects tools, the catalog goes into the prompt instead. Catalog skills the brief names but the model skipped are added as pre-checked "also named" targets.
 - **Why:** invented skills and invented requirements are rejected before the learner sees them, and the offline matcher gives the same shape of answer without a model. Trade-off: a real quote mapped to the wrong skill still gets through, so the learner confirms every target.
 - **Agent's role:** the participant asked for a different, more innovative proposal. Claude reviewed v1 against the brief, proposed this direction, and wrote `agent.ts`, `coach.ts` and `matcher.ts`.
 - **Commits:** `2e1330b`, `22266d9`, `fc7c4a9`
-- **Looking back:** same approach. With more time, evaluate it on a set of real job posts.
+- **Looking back:** live runs with qwen2.5:7b fired 37 tool calls in one turn and dropped skills the brief named outright, which led to the tool budget (D6) and the "also named" union. Deterministic recall plus model reasoning works better than either alone. With more time, evaluate it on a set of real job posts.
 
 ---
 

@@ -172,11 +172,13 @@ test("a brief becomes grounded targets, the coach reviews evidence and every run
   const app = await serve(":memory:", { request: model.request, env: local });
   t.after(() => app.close());
 
-  const proposal = await (await app.post("/brief", { brief: "We deploy every service to Kubernetes with a weekly release." })).text();
+  const proposal = await (await app.post("/brief", { brief: "We deploy every service to Kubernetes from Docker images with a weekly release." })).text();
   assert.match(proposal, /Coach proposal/);
   assert.match(proposal, /<q>Kubernetes<\/q>/);
   assert.match(proposal, /value="Operate services on Kubernetes"/);
   assert.match(proposal, /value="88"\s*checked/);
+  assert.match(proposal, /Also named in your brief[\s\S]*Docker <q>Docker<\/q>/);
+  assert.match(proposal, /value="13"\s*checked/);
   assert.match(await (await app.post("/review", { revision: "0", goal: "Operate services on Kubernetes", target: "88" })).text(), /Time to finish/);
 
   const probe = await app.post("/complete", { revision: "0", key: "7", proof: "Grouped a mix of builds." });

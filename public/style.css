@@ -522,3 +522,7 @@ ol.trace .t-tool b {
     font-size: 0.83rem;
   }
 }
+p.also {
+  font-size: 0.92rem;
+  color: var(--muted);
+}
