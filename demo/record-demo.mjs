@@ -19,7 +19,7 @@ import { join } from "node:path";
 const BASE = process.env.SWITCHYARD_URL ?? "http://127.0.0.1:4317";
 const OUT = process.env.DEMO_DIR ?? "demo/recording";
 const BRIEF =
-  "Platform engineer: ship our Go services to Kubernetes with Terraform, run CI on GitHub Actions and keep PostgreSQL migrations safe. Docker experience required.";
+  "Platform engineer: ship our Go services to Kubernetes with Terraform, run CI on GitHub Actions and keep PostgreSQL migrations safe. Docker experience required. Jenkins is out of scope.";
 
 try {
   await fetch(BASE, { signal: AbortSignal.timeout(3000) });
@@ -136,6 +136,8 @@ await caption(
     : "No model answered, so catalog names in the brief were matched offline",
   3600,
 );
+if (!(await page.locator("section.proposal").innerText()).includes("Jenkins"))
+  await caption("The brief says Jenkins is out of scope, so it is never proposed", 2600);
 await show("text=Target skills");
 await caption("Targets can be added or removed before anything changes", 2200);
 await submit("Preview changes");
